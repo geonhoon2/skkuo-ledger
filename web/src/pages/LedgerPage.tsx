@@ -473,7 +473,6 @@ export function LedgerPage({
                       if (res.syncMeta && onSheetsConfigChange) {
                         const updated: SheetsConfig = {
                           ...sheetsConfig,
-                          lastSyncedBy: res.syncMeta.updatedBy,
                           lastSyncedAt: res.syncMeta.updatedAt,
                         };
                         saveSheetsConfig(updated);

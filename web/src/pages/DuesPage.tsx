@@ -595,7 +595,6 @@ export function DuesPage({
                           sheetNames: sheetsConfig.sheetNames.includes(res.sheetName)
                             ? sheetsConfig.sheetNames
                             : [...sheetsConfig.sheetNames, res.sheetName],
-                          lastSyncedBy: res.syncMeta.updatedBy,
                           lastSyncedAt: res.syncMeta.updatedAt,
                         };
                         saveSheetsConfig(updated);

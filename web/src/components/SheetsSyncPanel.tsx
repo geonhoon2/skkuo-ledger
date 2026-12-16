@@ -63,7 +63,7 @@ export function SheetsSyncPanel({
         setSelectedRosterSheet(res.sheetNames[0]);
       }
       showToast({
-        body: `'${res.spreadsheetTitle}' 연결 성공 (시트 ${res.sheetNames.length}개)`,
+        body: `'${res.spreadsheetTitle}' 연결 완료 (시트 ${res.sheetNames.length}개)`,
         type: 'info',
       });
     } catch (err) {
@@ -89,11 +89,8 @@ export function SheetsSyncPanel({
       });
       onAppStateChange(nextState);
 
-      if (syncRes.hasSyncData) {
-        updateField({
-          lastSyncedBy: syncRes.updatedBy,
-          lastSyncedAt: syncRes.updatedAt,
-        });
+      if (syncRes.hasSyncData && syncRes.updatedAt) {
+        updateField({ lastSyncedAt: syncRes.updatedAt });
       }
 
       const parts: string[] = [];
@@ -101,7 +98,7 @@ export function SheetsSyncPanel({
         parts.push(`명단 ${rosterRes.members.length}명('${rosterRes.sheetName}')`);
       }
       if (syncRes.hasSyncData) {
-        parts.push(`공유 작업상태(${syncRes.updatedBy || '회계부'})`);
+        parts.push('공유 작업상태');
       }
       showToast({
         body:
@@ -151,7 +148,7 @@ export function SheetsSyncPanel({
                 </Text>
                 {config.lastSyncedAt && (
                   <Text type="supporting" color="secondary" hasTabularNumbers>
-                    최근: {config.lastSyncedBy || '회계부'} · {config.lastSyncedAt.slice(5, 16)}
+                    최근 반영: {config.lastSyncedAt.slice(5, 16)}
                   </Text>
                 )}
               </VStack>
@@ -159,31 +156,16 @@ export function SheetsSyncPanel({
           )}
 
           <TextInput
-            label="웹 앱 URL"
+            label="구글 시트 연동 링크"
             placeholder="https://script.google.com/macros/s/.../exec"
             value={config.webAppUrl}
             onChange={(v) => updateField({ webAppUrl: v, connected: false })}
             size="sm"
           />
-          <TextInput
-            label="비밀번호 (SECRET_KEY)"
-            type="password"
-            placeholder="Apps Script에 설정한 비밀번호"
-            value={config.secret}
-            onChange={(v) => updateField({ secret: v, connected: false })}
-            size="sm"
-          />
-          <TextInput
-            label="회계 이름"
-            placeholder="예: 김OO (기록용)"
-            value={config.actorName}
-            onChange={(v) => updateField({ actorName: v })}
-            size="sm"
-          />
 
           <HStack gap={1.5}>
             <Button
-              label={ready ? '재연결' : '연결 테스트'}
+              label={ready ? '재연결' : '연결하기'}
               variant={ready ? 'secondary' : 'primary'}
               size="sm"
               width={ready ? '60%' : '100%'}

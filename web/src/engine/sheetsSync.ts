@@ -8,12 +8,9 @@ import type {
 
 export interface SheetsConfig {
   webAppUrl: string;
-  secret: string;
-  actorName: string;
   connected: boolean;
   spreadsheetTitle: string;
   sheetNames: string[];
-  lastSyncedBy?: string;
   lastSyncedAt?: string;
 }
 
@@ -22,8 +19,6 @@ const STORAGE_KEY = 'skkuo_sheets_sync_cfg_v1';
 export function defaultSheetsConfig(): SheetsConfig {
   return {
     webAppUrl: '',
-    secret: '',
-    actorName: '',
     connected: false,
     spreadsheetTitle: '',
     sheetNames: [],
@@ -60,7 +55,7 @@ export function clearSheetsConfig(): void {
 }
 
 export function isSheetsReady(cfg: SheetsConfig): boolean {
-  return Boolean(cfg.connected && cfg.webAppUrl.trim() && cfg.secret.trim());
+  return Boolean(cfg.connected && cfg.webAppUrl.trim());
 }
 
 interface GasBaseResponse {
@@ -69,15 +64,12 @@ interface GasBaseResponse {
 }
 
 async function callGas<T extends GasBaseResponse>(
-  cfg: Pick<SheetsConfig, 'webAppUrl' | 'secret'>,
+  cfg: Pick<SheetsConfig, 'webAppUrl'>,
   body: Record<string, unknown>,
 ): Promise<T> {
   const url = cfg.webAppUrl.trim();
   if (!url || !url.startsWith('https://')) {
     throw new Error('올바른 Google Apps Script 웹 앱 URL(https://script.google.com/...)을 입력해 주세요.');
-  }
-  if (!cfg.secret.trim()) {
-    throw new Error('비밀번호(SECRET_KEY)를 입력해 주세요.');
   }
 
   // CORS preflight(OPTIONS) 우회를 위해 text/plain으로 JSON 문자열 전송
@@ -85,7 +77,7 @@ async function callGas<T extends GasBaseResponse>(
     method: 'POST',
     redirect: 'follow',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ secret: cfg.secret.trim(), ...body }),
+    body: JSON.stringify(body),
   });
 
   if (!res.ok) {
@@ -122,14 +114,13 @@ export interface ReadRosterResponse extends GasBaseResponse {
 export interface SyncPullResponse extends GasBaseResponse {
   hasSyncData: boolean;
   workState: WorkState | null;
-  updatedBy: string;
   updatedAt: string;
 }
 
 export interface WriteReconciliationResponse extends GasBaseResponse {
   sheetName: string;
   rowCount: number;
-  syncMeta?: { updatedBy: string; updatedAt: string } | null;
+  syncMeta?: { updatedAt: string } | null;
 }
 
 export interface WriteSettlementResponse extends GasBaseResponse {
@@ -137,20 +128,20 @@ export interface WriteSettlementResponse extends GasBaseResponse {
   donorSheetName: string;
   expenseCount: number;
   donorCount: number;
-  syncMeta?: { updatedBy: string; updatedAt: string } | null;
+  syncMeta?: { updatedAt: string } | null;
 }
 
 export const sheetsSync = {
-  ping: (cfg: Pick<SheetsConfig, 'webAppUrl' | 'secret'>) =>
+  ping: (cfg: Pick<SheetsConfig, 'webAppUrl'>) =>
     callGas<PingResponse>(cfg, { action: 'ping' }),
 
   readRoster: (
-    cfg: Pick<SheetsConfig, 'webAppUrl' | 'secret'>,
+    cfg: Pick<SheetsConfig, 'webAppUrl'>,
     sheetName: string,
     mode: 'dues' | 'music_camp' = 'dues',
   ) => callGas<ReadRosterResponse>(cfg, { action: 'read_roster', sheetName, mode }),
 
-  pullWorkState: (cfg: Pick<SheetsConfig, 'webAppUrl' | 'secret'>) =>
+  pullWorkState: (cfg: Pick<SheetsConfig, 'webAppUrl'>) =>
     callGas<SyncPullResponse>(cfg, { action: 'sync_pull' }),
 
   writeReconciliation: (
@@ -167,7 +158,6 @@ export const sheetsSync = {
   ) =>
     callGas<WriteReconciliationResponse>(cfg, {
       action: 'write_reconciliation',
-      updatedBy: cfg.actorName.trim() || '회계부',
       ...payload,
     }),
 
@@ -184,7 +174,6 @@ export const sheetsSync = {
   ) =>
     callGas<WriteSettlementResponse>(cfg, {
       action: 'write_settlement',
-      updatedBy: cfg.actorName.trim() || '회계부',
       ...payload,
     }),
 };

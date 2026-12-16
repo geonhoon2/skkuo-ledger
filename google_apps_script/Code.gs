@@ -3,16 +3,12 @@
  *
  * 설치 방법:
  * 1. 공유 구글 스프레드시트 상단 메뉴 [확장 프로그램] -> [Apps Script] 클릭
- * 2. 기존 코드를 모두 지우고 이 파일 전체를 붙여넣기
- * 3. 아래 SECRET_KEY를 회계부 2명만 아는 비밀번호로 변경 후 저장(Ctrl+S)
- * 4. 우측 상단 [배포] -> [새 배포] -> 유형: [웹 앱]
+ * 2. 기존 코드를 모두 지우고 이 파일 전체를 붙여넣기 후 저장(Ctrl+S)
+ * 3. 우측 상단 [배포] -> [새 배포] -> 유형: [웹 앱]
  *    - 실행 주체: 나(Me)
  *    - 액세스 권한: 모든 사용자(Anyone)
- * 5. 발급된 웹 앱 URL과 SECRET_KEY를 skkuo-ledger 사이드바 [구글 시트 연동]에 입력
+ * 4. 발급된 웹 앱 URL을 skkuo-ledger 사이드바 [구글 시트 연동]에 붙여넣으면 끝!
  */
-
-// ★ 반드시 회계부만 아는 비밀번호로 변경하세요!
-var SECRET_KEY = "skkuo40-change-me";
 
 var SYNC_SHEET_NAME = "_SKKUO_SYNC";
 var IGNORED_TOKENS = {
@@ -31,10 +27,6 @@ function doPost(e) {
       return jsonOut({ ok: false, error: "요청 본문이 비어 있습니다." });
     }
     var req = JSON.parse(e.postData.contents);
-    if (!req || String(req.secret || "") !== SECRET_KEY) {
-      return jsonOut({ ok: false, error: "비밀번호(SECRET_KEY)가 일치하지 않습니다." });
-    }
-
     var action = String(req.action || "");
     if (action === "ping") {
       return jsonOut(handlePing());
