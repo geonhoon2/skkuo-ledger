@@ -1,0 +1,532 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
+import { DateInput } from '@astryxdesign/core/DateInput';
+import { Divider } from '@astryxdesign/core/Divider';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { Grid } from '@astryxdesign/core/Grid';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { NumberInput } from '@astryxdesign/core/NumberInput';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { Spinner } from '@astryxdesign/core/Spinner';
+import {
+  pixel,
+  Table,
+  useTablePagination,
+  useTableSortable,
+  useTableSortableState,
+  type TableColumn,
+} from '@astryxdesign/core/Table';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { useToast } from '@astryxdesign/core/Toast';
+import { Token } from '@astryxdesign/core/Token';
+import { VStack } from '@astryxdesign/core/VStack';
+import { ArrowDownLeft, ArrowUpRight, Download, HeartHandshake, ReceiptText, Scale } from 'lucide-react';
+import { api, asIsoDate, fmtKRW } from '../api';
+import { KpiCard } from '../components/KpiCard';
+import type {
+  AppStatePayload,
+  CategorySummaryRow,
+  ExpenseDetailRow,
+  IncomeDetailRow,
+  LedgerResponse,
+} from '../types';
+
+interface CategoryBreakdownCardProps {
+  title: string;
+  rows: CategorySummaryRow[];
+  totalAmount: number;
+  barVariant: 'accent' | 'success' | 'neutral';
+}
+
+function CategoryBreakdownCard({ title, rows, totalAmount, barVariant }: CategoryBreakdownCardProps) {
+  return (
+    <Card padding={4} elevation="low">
+      <VStack gap={3}>
+        <HStack justify="between" align="center">
+          <Heading level={4}>{title}</Heading>
+          <Text weight="bold" color={barVariant === 'neutral' ? 'primary' : 'accent'} hasTabularNumbers>
+            {fmtKRW(totalAmount)}
+          </Text>
+        </HStack>
+
+        {rows.length === 0 ? (
+          <EmptyState title="해당 기간 내역이 없습니다" isCompact />
+        ) : (
+          <VStack gap={3}>
+            {rows.map((row) => {
+              const share = Number(row['비중(%)'] ?? 0);
+              return (
+                <VStack key={row.카테고리} gap={1}>
+                  <HStack justify="between" align="center" gap={2}>
+                    <HStack gap={1.5} align="center">
+                      <Text weight="medium">{row.카테고리}</Text>
+                      <Text type="supporting" color="secondary" hasTabularNumbers>
+                        {row.건수}건
+                      </Text>
+                    </HStack>
+                    <HStack gap={2} align="center">
+                      <Text weight="semibold" hasTabularNumbers>
+                        {fmtKRW(row.합계금액)}
+                      </Text>
+                      <Text type="supporting" color="secondary" hasTabularNumbers style={{ minWidth: 44, textAlign: 'right' }}>
+                        {share.toFixed(1)}%
+                      </Text>
+                    </HStack>
+                  </HStack>
+                  <ProgressBar
+                    label={row.카테고리}
+                    value={share}
+                    max={100}
+                    isLabelHidden
+                    variant={barVariant}
+                  />
+                </VStack>
+              );
+            })}
+          </VStack>
+        )}
+      </VStack>
+    </Card>
+  );
+}
+
+interface DuesRoundSetting {
+  label: string;
+  amount: number;
+  surcharge: number;
+}
+
+const DEFAULT_DUES_ROUNDS: DuesRoundSetting[] = [
+  { label: '1차 연주회비', amount: 70000, surcharge: 7000 },
+  { label: '2차 연주회비', amount: 50000, surcharge: 5000 },
+  { label: '3차 연주회비', amount: 54800, surcharge: 5480 },
+];
+
+function loadSavedDuesRounds(): DuesRoundSetting[] {
+  try {
+    const raw = localStorage.getItem('skkuo_ledger_dues_rounds');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return DEFAULT_DUES_ROUNDS;
+}
+
+interface LedgerPageProps {
+  appState: AppStatePayload;
+}
+
+export function LedgerPage({ appState }: LedgerPageProps) {
+  const showToast = useToast();
+  const minD = appState.bank.min_date;
+  const maxD = appState.bank.max_date;
+
+  const [startDate, setStartDate] = useState(minD);
+  const [endDate, setEndDate] = useState(maxD);
+  const [memoPrefix, setMemoPrefix] = useState('');
+  const [duesRounds, setDuesRounds] = useState<DuesRoundSetting[]>(loadSavedDuesRounds);
+  const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [data, setData] = useState<LedgerResponse | null>(null);
+  const [expPage, setExpPage] = useState(1);
+
+  const updateRound = (idx: number, field: 'amount' | 'surcharge', value: number) => {
+    setDuesRounds((prev) => {
+      const clean = Math.max(0, value);
+      const next = prev.map((r, i) => {
+        if (i !== idx) return r;
+        if (field === 'amount') {
+          return { ...r, amount: clean, surcharge: Math.round(clean * 0.1) };
+        }
+        return { ...r, surcharge: clean };
+      });
+      try {
+        localStorage.setItem('skkuo_ledger_dues_rounds', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (minD && (!startDate || startDate < minD || startDate > maxD)) setStartDate(minD);
+    if (maxD && (!endDate || endDate < minD || endDate > maxD)) setEndDate(maxD);
+  }, [minD, maxD]);
+
+  useEffect(() => {
+    if (!appState.bank.loaded) {
+      setData(null);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setErrorMsg('');
+
+    api
+      .ledgerSummary({
+        start_date: startDate || minD,
+        end_date: endDate || maxD,
+        memo_prefix: memoPrefix,
+        dues_rounds: duesRounds,
+      })
+      .then((res) => {
+        if (!cancelled) {
+          setData(res);
+          setExpPage(1);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setErrorMsg(err.message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    appState.bank.loaded,
+    appState.bank.filename,
+    appState.data_mode,
+    appState.roster.count,
+    appState.music_camp.loaded,
+    startDate,
+    endDate,
+    memoPrefix,
+    duesRounds,
+    minD,
+    maxD,
+  ]);
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await api.exportLedger({
+        start_date: startDate || minD,
+        end_date: endDate || maxD,
+        memo_prefix: memoPrefix,
+        dues_rounds: duesRounds,
+      });
+      showToast({ body: '수입·지출 결산 보고서(.xlsx) 저장을 시작했습니다.', type: 'info' });
+    } catch (err) {
+      showToast({ body: (err as Error).message, type: 'error' });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const donorColumns: TableColumn<IncomeDetailRow>[] = useMemo(
+    () => [
+      {
+        key: '거래일시',
+        header: '거래일시',
+        width: pixel(165),
+        renderCell: (r) => <Text type="supporting" color="secondary" hasTabularNumbers>{r.거래일시}</Text>,
+      },
+      {
+        key: '카테고리',
+        header: '분류',
+        width: pixel(170),
+        renderCell: (r) => (
+          <Token
+            label={r.카테고리}
+            color={r.카테고리.includes('미표기') ? 'orange' : 'teal'}
+            size="sm"
+          />
+        ),
+      },
+      {
+        key: '기재내용',
+        header: '입금자(기재내용)',
+        renderCell: (r) => <Text weight="semibold">{r.기재내용}</Text>,
+      },
+      {
+        key: '입금액',
+        header: '후원금액',
+        align: 'end',
+        width: pixel(130),
+        renderCell: (r) => <Text weight="bold" color="accent" hasTabularNumbers>{fmtKRW(r.입금액)}</Text>,
+      },
+      {
+        key: '메모',
+        header: '메모',
+        renderCell: (r) => <Text type="supporting" color="secondary">{r.메모 || '-'}</Text>,
+      },
+    ],
+    [],
+  );
+
+  const expenseRowsWithId = useMemo(
+    () => (data?.expense_detail ?? []).map((row, idx) => ({ ...row, _idx: idx })),
+    [data],
+  );
+  const { sortedData: sortedExp, sortConfig: expSortConfig } = useTableSortableState<
+    ExpenseDetailRow & { _idx: number }
+  >({
+    data: expenseRowsWithId,
+    defaultSort: [],
+  });
+  const expSortPlugin = useTableSortable<ExpenseDetailRow & { _idx: number }>(expSortConfig);
+  const expPageSize = 20;
+  const expPagPlugin = useTablePagination<ExpenseDetailRow & { _idx: number }>({
+    page: expPage,
+    onPageChange: setExpPage,
+    totalItems: sortedExp.length,
+    pageSize: expPageSize,
+    size: 'sm',
+  });
+  const pagedExp = sortedExp.slice((expPage - 1) * expPageSize, expPage * expPageSize);
+
+  const expColumns: TableColumn<ExpenseDetailRow & { _idx: number }>[] = useMemo(
+    () => [
+      {
+        key: '거래일시',
+        header: '거래일시',
+        sortable: true,
+        width: pixel(165),
+        renderCell: (r) => <Text type="supporting" color="secondary" hasTabularNumbers>{r.거래일시}</Text>,
+      },
+      {
+        key: '카테고리',
+        header: '카테고리',
+        sortable: true,
+        width: pixel(165),
+        renderCell: (r) => <Token label={r.카테고리} color="gray" size="sm" />,
+      },
+      {
+        key: '기재내용',
+        header: '거래처·기재내용',
+        renderCell: (r) => <Text weight="medium">{r.기재내용}</Text>,
+      },
+      {
+        key: '지출금액',
+        header: '지출금액',
+        sortable: true,
+        align: 'end',
+        width: pixel(130),
+        renderCell: (r) => <Text weight="semibold" hasTabularNumbers>{fmtKRW(r.지출금액)}</Text>,
+      },
+      {
+        key: '메모',
+        header: '메모',
+        renderCell: (r) => <Text type="supporting" color="secondary">{r.메모 || '-'}</Text>,
+      },
+    ],
+    [],
+  );
+
+  const t = data?.totals;
+
+  return (
+    <VStack gap={4}>
+      <Card padding={4} elevation="low">
+        <VStack gap={3}>
+          <HStack justify="between" align="center" wrap="wrap" gap={2}>
+            <HStack gap={2} align="center">
+              <Heading level={4}>기간별 수입·지출 자동 결산</Heading>
+              {loading && <Spinner size="sm" />}
+            </HStack>
+            <Button
+              label="결산 보고서 엑셀 저장 (.xlsx)"
+              variant="primary"
+              size="sm"
+              icon={<Download size={15} />}
+              isLoading={exporting}
+              isDisabled={!data}
+              onClick={handleExport}
+            />
+          </HStack>
+
+          <Grid columns={{ minWidth: 180, max: 3 }} gap={3}>
+            <DateInput
+              label="집계 시작일"
+              value={asIsoDate(startDate)}
+              onChange={(v) => v && setStartDate(v)}
+              min={asIsoDate(minD)}
+              max={asIsoDate(maxD)}
+              format="system_date"
+              size="sm"
+            />
+            <DateInput
+              label="집계 종료일"
+              value={asIsoDate(endDate)}
+              onChange={(v) => v && setEndDate(v)}
+              min={asIsoDate(minD)}
+              max={asIsoDate(maxD)}
+              format="system_date"
+              size="sm"
+            />
+            <TextInput
+              label="지출 메모 필터 (선택)"
+              placeholder="예: 40가연) 또는 뮤캠"
+              value={memoPrefix}
+              onChange={(v) => setMemoPrefix(v)}
+              hasClear
+              size="sm"
+            />
+          </Grid>
+
+          <Divider />
+
+          <VStack gap={2}>
+            <HStack justify="between" align="center" wrap="wrap" gap={2}>
+              <Text type="label" weight="semibold">
+                차수별 연주회비 기준 금액
+              </Text>
+              <Text type="supporting" color="secondary">
+                입력한 차수 금액(할증 포함) 외 단원 입금은 자동으로 ‘뒤풀이/기타 입금’으로 분류됩니다. (미사용 차수는 0원)
+              </Text>
+            </HStack>
+            <Grid columns={{ minWidth: 210, max: 3 }} gap={3}>
+              {duesRounds.map((round, idx) => (
+                <Card key={round.label} padding={3} variant="muted">
+                  <VStack gap={2}>
+                    <Text type="label" weight="semibold">
+                      {round.label}
+                    </Text>
+                    <HStack gap={2}>
+                      <NumberInput
+                        label="기준액"
+                        value={round.amount}
+                        onChange={(v) => updateRound(idx, 'amount', v)}
+                        min={0}
+                        step={1000}
+                        units="원"
+                        isIntegerOnly
+                        size="sm"
+                      />
+                      <NumberInput
+                        label="할증액"
+                        value={round.surcharge}
+                        onChange={(v) => updateRound(idx, 'surcharge', v)}
+                        min={0}
+                        step={1000}
+                        units="원"
+                        isIntegerOnly
+                        size="sm"
+                      />
+                    </HStack>
+                  </VStack>
+                </Card>
+              ))}
+            </Grid>
+          </VStack>
+        </VStack>
+      </Card>
+
+      {errorMsg && <Banner status="error" title="결산 집계 오류" description={errorMsg} />}
+
+      {t && (
+        <Grid columns={{ minWidth: 170, max: 3 }} gap={3}>
+          <KpiCard
+            label="기간 총 수입"
+            value={fmtKRW(t.total_income)}
+            accent="success"
+            subtext={`입금 ${t.income_count.toLocaleString('ko-KR')}건`}
+            icon={<ArrowDownLeft size={16} />}
+          />
+          <KpiCard
+            label="기간 총 지출"
+            value={fmtKRW(t.total_expense)}
+            subtext={`출금 ${t.expense_count.toLocaleString('ko-KR')}건`}
+            icon={<ArrowUpRight size={16} />}
+          />
+          <KpiCard
+            label="순증감 (수입 - 지출)"
+            value={fmtKRW(t.net_diff, true)}
+            accent={t.net_diff >= 0 ? 'accent' : 'error'}
+            subtext={`${data?.start_date} ~ ${data?.end_date}`}
+            icon={<Scale size={16} />}
+          />
+        </Grid>
+      )}
+
+      {data && (
+        <Grid columns={{ minWidth: 290, max: 2 }} gap={4}>
+          <CategoryBreakdownCard
+            title="지출 항목별 집계"
+            rows={data.expense_summary}
+            totalAmount={data.totals.total_expense}
+            barVariant="neutral"
+          />
+          <CategoryBreakdownCard
+            title="수입 항목별 집계"
+            rows={data.income_summary}
+            totalAmount={data.totals.total_income}
+            barVariant="success"
+          />
+        </Grid>
+      )}
+
+      {data && (
+        <Card padding={4} elevation="low">
+          <Collapsible
+            defaultIsOpen={false}
+            trigger={
+              <HStack gap={2} align="center" wrap="wrap">
+                <HeartHandshake size={17} />
+                <Heading level={4}>OB·외부 후원금 명단</Heading>
+                <Badge label={`${data.totals.donor_count}건 · ${fmtKRW(data.totals.donor_total)}`} variant="success" />
+                {data.totals.donor_unlabeled_count > 0 && (
+                  <Token label={`미표기 OB 추정 ${data.totals.donor_unlabeled_count}건 포함`} color="orange" size="sm" />
+                )}
+              </HStack>
+            }
+          >
+            <VStack gap={3} paddingBlockStart={3}>
+              <Divider />
+              <Table<IncomeDetailRow>
+                data={data.donors}
+                columns={donorColumns}
+                idKey={(r) => `${r.거래일시}_${r.기재내용}_${r.입금액}`}
+                density="compact"
+                hasHover
+                emptyState={<EmptyState title="해당 기간 후원금 내역이 없습니다" isCompact />}
+              />
+            </VStack>
+          </Collapsible>
+        </Card>
+      )}
+
+      {data && (
+        <Card padding={4} elevation="low">
+          <Collapsible
+            defaultIsOpen={false}
+            trigger={
+              <HStack gap={2} align="center">
+                <ReceiptText size={17} />
+                <Heading level={4}>지출 상세 내역 전체 보기</Heading>
+                <Badge label={`${data.expense_detail.length}건`} variant="neutral" />
+              </HStack>
+            }
+          >
+            <VStack gap={3} paddingBlockStart={3}>
+              <Divider />
+              <Table<ExpenseDetailRow & { _idx: number }>
+                data={pagedExp}
+                columns={expColumns}
+                idKey="_idx"
+                density="compact"
+                hasHover
+                plugins={{ sort: expSortPlugin, pagination: expPagPlugin }}
+                emptyState={<EmptyState title="지출 내역이 없습니다" isCompact />}
+              />
+            </VStack>
+          </Collapsible>
+        </Card>
+      )}
+    </VStack>
+  );
+}

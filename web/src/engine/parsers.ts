@@ -1,0 +1,498 @@
+import JSZip from 'jszip';
+import * as XLSX from 'xlsx';
+
+export interface BankTx {
+  tx_id: number;
+  no: number;
+  dtMs: number;
+  date_str: string;
+  type: string;
+  depositor: string;
+  withdrawal: number;
+  deposit: number;
+  balance: number;
+  branch: string;
+  memo: string;
+}
+
+export interface ParsedBankResult {
+  txs: BankTx[];
+  meta: {
+    period?: string;
+    holder?: string;
+    count: string;
+    min_date: string;
+    max_date: string;
+  };
+}
+
+const REQUIRED_BANK_COLUMNS = ['거래일시', '기재내용', '지급(원)', '입금(원)'] as const;
+
+const IGNORED_ROSTER_TOKENS = new Set([
+  '이름',
+  '성명',
+  '단원명',
+  '하차',
+  '미참여',
+  '합계',
+  '총원',
+  '비고',
+  'none',
+  'nan',
+  '',
+]);
+
+function normalizeRgb(_match: string, valRaw: string): string {
+  const val = valRaw.trim().replace(/^#/, '').toUpperCase();
+  if (/^[0-9A-F]{8}$/.test(val)) return `rgb="${val}"`;
+  if (/^[0-9A-F]{6}$/.test(val)) return `rgb="FF${val}"`;
+  return 'rgb="FF000000"';
+}
+
+/**
+ * 우리은행 기업뱅킹 .xlsx 원본의 xl/styles.xml 비표준 RGB 속성을
+ * 표준 8자리 aRGB로 메모리 상에서 정규화한다.
+ */
+export async function sanitizeXlsxStyles(raw: Uint8Array): Promise<Uint8Array> {
+  try {
+    const zip = await JSZip.loadAsync(raw);
+    const stylesFile = zip.file('xl/styles.xml');
+    if (!stylesFile) return raw;
+    const xml = await stylesFile.async('string');
+    const fixed = xml.replace(/rgb="([^"]*)"/g, normalizeRgb);
+    if (fixed === xml) return raw;
+    zip.file('xl/styles.xml', fixed);
+    return await zip.generateAsync({ type: 'uint8array' });
+  } catch {
+    return raw;
+  }
+}
+
+export async function loadWorkbookSafe(raw: Uint8Array, filename = ''): Promise<XLSX.WorkBook> {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith('.csv')) {
+    let text = new TextDecoder('utf-8', { fatal: false }).decode(raw);
+    if (text.includes('\uFFFD')) {
+      try {
+        text = new TextDecoder('euc-kr').decode(raw);
+      } catch {
+        // fallback to utf-8 decoded text
+      }
+    }
+    return XLSX.read(text, { type: 'string', raw: true });
+  }
+
+  if (lower.endsWith('.xls') && !lower.endsWith('.xlsx')) {
+    return XLSX.read(raw, { type: 'array', raw: true });
+  }
+
+  // .xlsx (default): sanitize styles.xml first for Woori Bank compatibility
+  const sanitized = await sanitizeXlsxStyles(raw);
+  try {
+    return XLSX.read(sanitized, { type: 'array', raw: true });
+  } catch {
+    return XLSX.read(raw, { type: 'array', raw: true });
+  }
+}
+
+export function parseAmount(value: unknown): number {
+  if (value === null || value === undefined) return 0;
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? Math.round(value) : 0;
+  }
+  const cleaned = String(value).replace(/,/g, '').replace(/원/g, '').trim();
+  if (!cleaned) return 0;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? Math.round(num) : 0;
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+/**
+ * 날짜/시간 문자열 또는 Excel 시리얼 날짜를 UTC 기준 정수 ms와 'YYYY-MM-DD HH:MM:SS'로 변환.
+ * (로컬 타임존에 무관하게 순수 벽시계 시각으로 일관 비교하기 위해 Date.UTC 사용)
+ */
+export function parseBankDateTime(raw: unknown): { dtMs: number; date_str: string } | null {
+  if (raw === null || raw === undefined) return null;
+
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 20000) {
+    // Excel serial date (days since 1899-12-30)
+    const parsed = XLSX.SSF.parse_date_code(raw);
+    if (parsed && parsed.y >= 1900) {
+      const dtMs = Date.UTC(parsed.y, parsed.m - 1, parsed.d, parsed.H || 0, parsed.M || 0, Math.floor(parsed.S || 0));
+      const date_str = `${parsed.y}-${pad2(parsed.m)}-${pad2(parsed.d)} ${pad2(parsed.H || 0)}:${pad2(parsed.M || 0)}:${pad2(Math.floor(parsed.S || 0))}`;
+      return { dtMs, date_str };
+    }
+  }
+
+  const s = String(raw).trim();
+  if (!s) return null;
+
+  // 1) YYYY.MM.DD HH:MM:SS / YYYY-MM-DD HH:MM:SS / YYYY/MM/DD HH:MM:SS (seconds optional)
+  const m = s.match(
+    /^(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})(?:[ T]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/,
+  );
+  if (m) {
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const d = Number(m[3]);
+    const H = Number(m[4] ?? 0);
+    const M = Number(m[5] ?? 0);
+    const S = Number(m[6] ?? 0);
+    const dtMs = Date.UTC(y, mo - 1, d, H, M, S);
+    const date_str = `${y}-${pad2(mo)}-${pad2(d)} ${pad2(H)}:${pad2(M)}:${pad2(S)}`;
+    return { dtMs, date_str };
+  }
+
+  return null;
+}
+
+export function dateStrToStartMs(yyyyMmDd: string): number {
+  const m = yyyyMmDd.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!m) return 0;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0);
+}
+
+export function dateStrToEndMs(yyyyMmDd: string): number {
+  const m = yyyyMmDd.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!m) return Number.MAX_SAFE_INTEGER;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59);
+}
+
+function sheetToRows(ws: XLSX.WorkSheet): unknown[][] {
+  return XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: null, raw: true });
+}
+
+function cellStr(val: unknown): string {
+  if (val === null || val === undefined) return '';
+  return String(val).trim();
+}
+
+export async function parseWooriBankExcel(raw: Uint8Array, filename = ''): Promise<ParsedBankResult> {
+  const wb = await loadWorkbookSafe(raw, filename);
+  const firstSheetName = wb.SheetNames[0];
+  if (!firstSheetName) {
+    throw new Error('엑셀 파일에 시트가 없습니다.');
+  }
+  const rows = sheetToRows(wb.Sheets[firstSheetName]);
+
+  // 1) 헤더 행 자동 탐색 (상위 20행 이내)
+  let headerIdx = -1;
+  const maxScan = Math.min(20, rows.length);
+  for (let idx = 0; idx < maxScan; idx++) {
+    const row = rows[idx] ?? [];
+    const cells = row.map((c) => cellStr(c));
+    if (REQUIRED_BANK_COLUMNS.every((req) => cells.includes(req))) {
+      headerIdx = idx;
+      break;
+    }
+  }
+  if (headerIdx === -1) {
+    throw new Error(
+      "우리은행 거래내역 헤더('거래일시', '기재내용', '지급(원)', '입금(원)')를 찾을 수 없습니다.",
+    );
+  }
+
+  // 2) 상단 메타정보 추출
+  const meta: ParsedBankResult['meta'] = {
+    count: '0',
+    min_date: '',
+    max_date: '',
+  };
+  for (let idx = 0; idx < headerIdx; idx++) {
+    const row = rows[idx] ?? [];
+    const line = row
+      .map((c) => cellStr(c))
+      .filter(Boolean)
+      .join(' ');
+    if (line.includes('조회기간')) {
+      const m = line.match(/조회기간\s*:\s*([0-9.~\-]+)/);
+      if (m) meta.period = m[1];
+    }
+    if (line.includes('예금주')) {
+      const m = line.match(/예금주\s*:\s*(.+)$/);
+      if (m) meta.holder = m[1].trim();
+    }
+  }
+
+  const headerRow = rows[headerIdx] ?? [];
+  const colMap = new Map<string, number>();
+  headerRow.forEach((c, i) => {
+    const name = cellStr(c) || `col_${i}`;
+    colMap.set(name, i);
+  });
+
+  const getCell = (row: unknown[], colName: string): unknown => {
+    const i = colMap.get(colName);
+    if (i === undefined || i >= row.length) return null;
+    return row[i];
+  };
+
+  // 3) 거래 행 파싱
+  const records: Array<BankTx & { _origIdx: number }> = [];
+  for (let r = headerIdx + 1; r < rows.length; r++) {
+    const row = rows[r];
+    if (!row || row.length === 0) continue;
+
+    const noRaw = cellStr(getCell(row, 'No.'));
+    const dtCell = getCell(row, '거래일시');
+    const dtRawStr = cellStr(dtCell);
+
+    if (dtRawStr.includes('총') && dtRawStr.includes('건')) continue;
+    if (noRaw && !/^\d+(\.0+)?$/.test(noRaw)) continue;
+    if (!dtRawStr) continue;
+
+    const dtParsed = parseBankDateTime(dtCell);
+    if (!dtParsed) continue;
+
+    records.push({
+      _origIdx: records.length,
+      tx_id: 0,
+      no: noRaw ? Math.trunc(Number(noRaw)) : records.length + 1,
+      dtMs: dtParsed.dtMs,
+      date_str: dtParsed.date_str,
+      type: cellStr(getCell(row, '적요')),
+      depositor: cellStr(getCell(row, '기재내용')),
+      withdrawal: parseAmount(getCell(row, '지급(원)')),
+      deposit: parseAmount(getCell(row, '입금(원)')),
+      balance: parseAmount(getCell(row, '거래후 잔액(원)')),
+      branch: cellStr(getCell(row, '취급점')),
+      memo: cellStr(getCell(row, '메모')),
+    });
+  }
+
+  if (records.length === 0) {
+    throw new Error('파싱된 유효 거래내역이 0건입니다. 파일 형식을 확인해 주세요.');
+  }
+
+  // dt 오름차순 안정 정렬
+  records.sort((a, b) => (a.dtMs !== b.dtMs ? a.dtMs - b.dtMs : a._origIdx - b._origIdx));
+
+  const txs: BankTx[] = records.map((rec, idx) => ({
+    tx_id: idx + 1,
+    no: rec.no,
+    dtMs: rec.dtMs,
+    date_str: rec.date_str,
+    type: rec.type,
+    depositor: rec.depositor,
+    withdrawal: rec.withdrawal,
+    deposit: rec.deposit,
+    balance: rec.balance,
+    branch: rec.branch,
+    memo: rec.memo,
+  }));
+
+  meta.count = String(txs.length);
+  meta.min_date = txs[0].date_str.slice(0, 10);
+  meta.max_date = txs[txs.length - 1].date_str.slice(0, 10);
+
+  return { txs, meta };
+}
+
+export async function listExcelSheets(raw: Uint8Array, filename = ''): Promise<string[]> {
+  const wb = await loadWorkbookSafe(raw, filename);
+  return [...wb.SheetNames];
+}
+
+function looksLikeKoreanName(text: string): boolean {
+  return /^[가-힣]{2,4}$/.test(text.trim());
+}
+
+export async function parseRosterExcel(
+  raw: Uint8Array,
+  sheetName?: string | null,
+  filename = '',
+): Promise<{ members: string[]; excluded: string[]; sheets: string[]; selectedSheet: string | null }> {
+  const wb = await loadWorkbookSafe(raw, filename);
+  const sheets = [...wb.SheetNames];
+  const selectedSheet = sheetName && sheets.includes(sheetName) ? sheetName : (sheets[0] ?? null);
+  if (!selectedSheet) {
+    return { members: [], excluded: [], sheets: [], selectedSheet: null };
+  }
+
+  const rows = sheetToRows(wb.Sheets[selectedSheet]);
+  const r0 = rows[0] ?? [];
+  const r1 = rows[1] ?? [];
+  const row1 = [0, 1, 2, 3, 4].map((c) => cellStr(r0[c]));
+
+  const isTwoCol =
+    ['이름', '성명', '단원명'].includes(row1[2]) ||
+    row1[3].includes('차(') ||
+    row1[3].includes('회비') ||
+    (r1[2] !== null && r1[2] !== undefined && looksLikeKoreanName(cellStr(r1[2])));
+
+  const nameCols = isTwoCol ? [0, 2] : [0];
+  const startRow = ['이름', '성명', '단원명'].includes(row1[0]) || row1[1].includes('회비') ? 1 : 0;
+
+  const members: string[] = [];
+  const memberSet = new Set<string>();
+  const excluded: string[] = [];
+  let emptyStreak = 0;
+
+  for (let r = startRow; r < rows.length; r++) {
+    const row = rows[r] ?? [];
+    const vals = nameCols.map((c) => row[c]);
+    if (vals.every((v) => v === null || v === undefined || cellStr(v) === '')) {
+      emptyStreak += 1;
+      if (emptyStreak >= 10) break;
+      continue;
+    }
+    emptyStreak = 0;
+
+    for (const v of vals) {
+      if (v === null || v === undefined) continue;
+      const name = cellStr(v);
+      if (!name) continue;
+      if (IGNORED_ROSTER_TOKENS.has(name.toLowerCase()) || name.includes('하차')) {
+        if (name && name !== '이름' && name !== '성명') {
+          excluded.push(name);
+        }
+        continue;
+      }
+      if (!memberSet.has(name)) {
+        memberSet.add(name);
+        members.push(name);
+      }
+    }
+  }
+
+  return { members, excluded, sheets, selectedSheet };
+}
+
+export function parseRosterText(rawText: string): string[] {
+  const tokens = rawText.split(/[\n,\t]+/);
+  const members: string[] = [];
+  const seen = new Set<string>();
+  for (const tok of tokens) {
+    const name = tok.trim();
+    if (!name || IGNORED_ROSTER_TOKENS.has(name.toLowerCase()) || name.includes('하차')) {
+      continue;
+    }
+    if (!seen.has(name)) {
+      seen.add(name);
+      members.push(name);
+    }
+  }
+  return members;
+}
+
+export async function parsePersonalizedRosterExcel(
+  raw: Uint8Array,
+  sheetName?: string | null,
+  amountColName?: string | null,
+  filename = '',
+): Promise<{
+  memberTargets: Record<string, number>;
+  colCandidates: string[];
+  chosenCol: string;
+  sheets: string[];
+  selectedSheet: string;
+}> {
+  const wb = await loadWorkbookSafe(raw, filename);
+  const sheets = [...wb.SheetNames];
+  const selectedSheet = sheetName && sheets.includes(sheetName) ? sheetName : (sheets[0] ?? '');
+  if (!selectedSheet) {
+    throw new Error('엑셀 파일에 시트가 없습니다.');
+  }
+
+  const rows = sheetToRows(wb.Sheets[selectedSheet]);
+  const maxScan = Math.min(10, rows.length);
+  let headerRowIdx = 0;
+  for (let r = 0; r < maxScan; r++) {
+    const vals = (rows[r] ?? []).map((c) => cellStr(c));
+    if (vals.some((v) => ['이름', '성명', '단원명'].includes(v))) {
+      headerRowIdx = r;
+      break;
+    }
+  }
+
+  const headerRow = rows[headerRowIdx] ?? [];
+  const headers = new Map<number, string>();
+  let nameCol = 0;
+  headerRow.forEach((cell, c) => {
+    const v = cellStr(cell);
+    if (v) {
+      headers.set(c, v);
+      if (['이름', '성명', '단원명'].includes(v)) {
+        nameCol = c;
+      }
+    }
+  });
+
+  const colCandidates: string[] = [];
+  headers.forEach((h, c) => {
+    if (c !== nameCol) colCandidates.push(h);
+  });
+
+  let chosenColIdx: number | null = null;
+  let chosenColLabel = '';
+
+  if (amountColName) {
+    for (const [c, h] of headers.entries()) {
+      if (h === amountColName) {
+        chosenColIdx = c;
+        chosenColLabel = h;
+        break;
+      }
+    }
+  }
+
+  if (chosenColIdx === null) {
+    const priorityKeywords = ['내셔야', '청구', '잔금', '납부금액', '입금액', '총비용', '금액'];
+    for (const kw of priorityKeywords) {
+      for (const [c, h] of headers.entries()) {
+        if (c !== nameCol && h.includes(kw)) {
+          chosenColIdx = c;
+          chosenColLabel = h;
+          break;
+        }
+      }
+      if (chosenColIdx !== null) break;
+    }
+  }
+
+  if (chosenColIdx === null) {
+    const sampleRow = rows[headerRowIdx + 1] ?? [];
+    for (let c = sampleRow.length - 1; c > nameCol; c--) {
+      const val = sampleRow[c];
+      if (typeof val === 'number' && val > 0) {
+        chosenColIdx = c;
+        chosenColLabel = headers.get(c) ?? `열 ${c + 1}`;
+        break;
+      }
+    }
+  }
+
+  if (chosenColIdx === null) {
+    throw new Error("개인별 청구 금액 열을 찾지 못했습니다. '이름'과 금액 열이 포함된 시트를 선택해 주세요.");
+  }
+
+  const memberTargets: Record<string, number> = {};
+  for (let r = headerRowIdx + 1; r < rows.length; r++) {
+    const row = rows[r] ?? [];
+    const nmRaw = row[nameCol];
+    if (nmRaw === null || nmRaw === undefined) continue;
+    const name = cellStr(nmRaw);
+    if (!name || IGNORED_ROSTER_TOKENS.has(name.toLowerCase()) || name.includes('하차')) {
+      continue;
+    }
+    const amt = parseAmount(row[chosenColIdx]);
+    if (amt > 0) {
+      memberTargets[name] = amt;
+    }
+  }
+
+  if (Object.keys(memberTargets).length === 0) {
+    throw new Error('유효한 (이름, 청구금액) 행을 찾지 못했습니다. 엑셀 수식이 저장된 파일인지 확인해 주세요.');
+  }
+
+  return {
+    memberTargets,
+    colCandidates,
+    chosenCol: chosenColLabel,
+    sheets,
+    selectedSheet,
+  };
+}

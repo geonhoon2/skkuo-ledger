@@ -1,0 +1,611 @@
+import { useEffect, useRef, useState } from 'react';
+import { AppShell } from '@astryxdesign/core/AppShell';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Divider } from '@astryxdesign/core/Divider';
+import { Heading } from '@astryxdesign/core/Heading';
+import { HStack } from '@astryxdesign/core/HStack';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
+import { Selector } from '@astryxdesign/core/Selector';
+import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
+import { Spinner } from '@astryxdesign/core/Spinner';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Text } from '@astryxdesign/core/Text';
+import { TextArea } from '@astryxdesign/core/TextArea';
+import { Theme } from '@astryxdesign/core/theme';
+import { ToastViewport, useToast } from '@astryxdesign/core/Toast';
+import { TopNav } from '@astryxdesign/core/TopNav';
+import { VStack } from '@astryxdesign/core/VStack';
+import {
+  BarChart3,
+  ClipboardCheck,
+  Database,
+  FileSpreadsheet,
+  Lock,
+  Moon,
+  RotateCcw,
+  Search,
+  Sun,
+  Tent,
+  Trash2,
+  Upload,
+  Users,
+} from 'lucide-react';
+import { api } from './api';
+import { useIsNarrow } from './hooks';
+import { OnboardingView } from './components/OnboardingView';
+import { DuesPage } from './pages/DuesPage';
+import { LedgerPage } from './pages/LedgerPage';
+import { MusicCampPage } from './pages/MusicCampPage';
+import { SearchPage } from './pages/SearchPage';
+import skkuoEmblem from './assets/skkuo_emblem.png';
+import { skkuoBrandTheme } from './themes/skkuo-brand';
+import type { AppStatePayload } from './types';
+
+type ActiveTab = 'dues' | 'music_camp' | 'ledger' | 'search';
+
+const TAB_META: Record<ActiveTab, { title: string; subtitle: string }> = {
+  dues: {
+    title: '연주회비 대조',
+    subtitle: '우리은행 입금 내역과 단원 명단을 자동 대조하고 분할·할증·예외를 검토합니다.',
+  },
+  music_camp: {
+    title: '뮤직캠프 차등정산',
+    subtitle: '단원별 청구 금액이 다른 정산표 엑셀을 1원 단위로 대조합니다.',
+  },
+  ledger: {
+    title: '수입·지출 결산',
+    subtitle: '기간별 카테고리를 자동 분류하고 수식이 포함된 결산 보고서를 생성합니다.',
+  },
+  search: {
+    title: '거래내역 원본 검색',
+    subtitle: '입금자명, 메모, 정확한 금액으로 전체 거래내역을 즉시 조회합니다.',
+  },
+};
+
+const SERIF_STYLE = {
+  fontFamily: '"Cormorant Garamond", "Noto Serif KR", Georgia, serif',
+  letterSpacing: '0.01em',
+} as const;
+
+function LedgerWorkspace({
+  colorMode,
+  onToggleColorMode,
+}: {
+  colorMode: 'light' | 'dark';
+  onToggleColorMode: () => void;
+}) {
+  const showToast = useToast();
+  const isCompactNav = useIsNarrow(1023);
+  const [appState, setAppState] = useState<AppStatePayload | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('dues');
+  const [reviewBadgeCount, setReviewBadgeCount] = useState<number>(0);
+  const [rosterDraft, setRosterDraft] = useState('');
+  const [uploadingBank, setUploadingBank] = useState(false);
+  const [uploadingRoster, setUploadingRoster] = useState(false);
+
+  const bankInputRef = useRef<HTMLInputElement | null>(null);
+  const rosterInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    api
+      .getState()
+      .then((s) => {
+        setAppState(s);
+        setRosterDraft(s.roster_text_raw || '');
+      })
+      .catch((err) => {
+        showToast({ body: `서버 연결 실패: ${err.message}`, type: 'error' });
+      });
+  }, []);
+
+  const handleModeChange = async (mode: string) => {
+    try {
+      const next = await api.setMode(mode as 'real' | 'sample');
+      setAppState(next);
+      showToast({
+        body:
+          mode === 'sample'
+            ? '익명 샘플 데이터를 불러왔습니다. (2차 연주회비 프리셋 권장)'
+            : '실제 파일 업로드 모드로 전환했습니다.',
+        type: 'info',
+      });
+    } catch (err) {
+      showToast({ body: (err as Error).message, type: 'error' });
+    }
+  };
+
+  const handleBankFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingBank(true);
+    try {
+      const next = await api.uploadBank(file);
+      setAppState(next);
+      showToast({ body: `${file.name} (${next.bank.count.toLocaleString('ko-KR')}건) 불러오기 완료`, type: 'info' });
+    } catch (err) {
+      showToast({ body: (err as Error).message, type: 'error' });
+    } finally {
+      setUploadingBank(false);
+    }
+  };
+
+  const handleRosterFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingRoster(true);
+    try {
+      const next = await api.uploadRoster(file);
+      setAppState(next);
+      showToast({ body: `${file.name} (단원 ${next.roster.count}명) 불러오기 완료`, type: 'info' });
+    } catch (err) {
+      showToast({ body: (err as Error).message, type: 'error' });
+    } finally {
+      setUploadingRoster(false);
+    }
+  };
+
+  const handleRosterTextApply = async () => {
+    try {
+      const next = await api.setRosterText(rosterDraft);
+      setAppState(next);
+      showToast({ body: `단원 ${next.roster.count}명을 명단에 적용했습니다.`, type: 'info' });
+    } catch (err) {
+      showToast({ body: (err as Error).message, type: 'error' });
+    }
+  };
+
+  const handleResetWork = async () => {
+    const next = await api.resetWork();
+    setAppState(next);
+    showToast({ body: '수동 완납 반영 및 회비 제외 기록을 초기화했습니다.', type: 'info' });
+  };
+
+  const handleWipeAll = async () => {
+    const next = await api.clearAllCache();
+    setAppState(next);
+    setRosterDraft('');
+    showToast({ body: '캐시된 모든 업로드 파일과 작업 기록을 PC에서 삭제했습니다.', type: 'info' });
+  };
+
+  if (!appState) {
+    return (
+      <VStack align="center" justify="center" height="100vh" gap={3}>
+        <Spinner size="lg" />
+        <Text color="secondary">SKKUO 회계 장부를 불러오는 중...</Text>
+      </VStack>
+    );
+  }
+
+  const manualTotal =
+    Object.keys(appState.work_state.manual_links).length +
+    appState.work_state.ignored_tx_ids.length +
+    Object.keys(appState.work_state.mc_manual_links).length +
+    appState.work_state.mc_ignored_tx_ids.length;
+
+  const sideNav = (
+    <SideNav
+      collapsible={{ defaultIsCollapsed: false, hasButton: true, buttonLabel: '사이드바 접기' }}
+      resizable={{ defaultWidth: 264, minWidth: 236, maxWidth: 320 }}
+      header={
+        <HStack gap={2} align="center" padding={2}>
+          <img src={skkuoEmblem} alt="SKKUO 공식 심볼" width={36} height={36} style={{ display: 'block', objectFit: 'contain' }} />
+          <VStack gap={0}>
+            <Text type="large" size="xl" weight="bold" style={SERIF_STYLE}>
+              SKKUO
+            </Text>
+            <Text type="supporting" color="secondary" size="xsm">
+              회계 장부 · Sungkyunkwan Univ. Orchestra
+            </Text>
+          </VStack>
+        </HStack>
+      }
+      footer={
+        <VStack gap={2} padding={2}>
+          <HStack gap={1.5}>
+            <Button
+              label="초기화"
+              variant="secondary"
+              size="sm"
+              width="50%"
+              icon={<RotateCcw size={13} />}
+              isDisabled={manualTotal === 0}
+              onClick={handleResetWork}
+              tooltip="수동 완납 반영·회비 제외 기록만 초기화합니다."
+            />
+            <Button
+              label="전체 삭제"
+              variant="ghost"
+              size="sm"
+              width="50%"
+              icon={<Trash2 size={13} />}
+              onClick={handleWipeAll}
+              tooltip="기억된 업로드 파일과 기록을 내 PC에서 즉시 삭제합니다."
+            />
+          </HStack>
+          <HStack gap={1.5} align="center" justify="center">
+            <Lock size={12} />
+            <Text type="supporting" color="secondary" size="xsm">
+              로컬 메모리 전용 · 외부 전송 없음
+            </Text>
+          </HStack>
+        </VStack>
+      }
+    >
+      <SideNavSection title="정산 업무">
+        <SideNavItem
+          label="연주회비 대조"
+          icon={<ClipboardCheck size={16} />}
+          isSelected={activeTab === 'dues'}
+          endContent={
+            reviewBadgeCount > 0 ? <Badge label={String(reviewBadgeCount)} variant="warning" /> : undefined
+          }
+          onClick={() => setActiveTab('dues')}
+        />
+        <SideNavItem
+          label="뮤직캠프 차등정산"
+          icon={<Tent size={16} />}
+          isSelected={activeTab === 'music_camp'}
+          endContent={
+            appState.music_camp.loaded ? <Badge label={`${appState.music_camp.count}`} variant="success" /> : undefined
+          }
+          onClick={() => setActiveTab('music_camp')}
+        />
+        <SideNavItem
+          label="수입·지출 결산"
+          icon={<BarChart3 size={16} />}
+          isSelected={activeTab === 'ledger'}
+          onClick={() => setActiveTab('ledger')}
+        />
+        <SideNavItem
+          label="거래내역 원본 검색"
+          icon={<Search size={16} />}
+          isSelected={activeTab === 'search'}
+          onClick={() => setActiveTab('search')}
+        />
+      </SideNavSection>
+
+      <Divider />
+
+      <SideNavSection title="데이터 소스">
+        <VStack gap={3} paddingInline={2} paddingBlock={1}>
+          <SegmentedControl
+            label="불러오기 방식"
+            value={appState.data_mode}
+            onChange={handleModeChange}
+            layout="fill"
+            size="sm"
+          >
+            <SegmentedControlItem value="real" label="실제 파일" />
+            <SegmentedControlItem
+              value="sample"
+              label="샘플 체험"
+              isDisabled={!appState.sample_available}
+            />
+          </SegmentedControl>
+
+          {appState.data_mode === 'sample' ? (
+            <Card padding={3} variant="muted">
+              <VStack gap={1.5}>
+                <HStack gap={1.5} align="center">
+                  <StatusDot variant="success" label="샘플 활성" />
+                  <Text type="label" weight="semibold">익명 가명 샘플 로드됨</Text>
+                </HStack>
+                <Text type="supporting" color="secondary" hasTabularNumbers>
+                  거래 {appState.bank.count.toLocaleString('ko-KR')}건 · 단원 {appState.roster.count}명
+                </Text>
+                <Text type="supporting" color="secondary">
+                  2차 연주회비(50,000원) 프리셋으로 분할·합산·후원 충돌 처리를 바로 확인할 수 있습니다.
+                </Text>
+              </VStack>
+            </Card>
+          ) : (
+            <VStack gap={3}>
+              {/* 1. Bank Excel Slot */}
+              <VStack gap={1.5}>
+                <HStack justify="between" align="center">
+                  <HStack gap={1.5} align="center">
+                    <Database size={14} />
+                    <Text type="label" weight="semibold">우리은행 거래내역</Text>
+                  </HStack>
+                  {appState.bank.loaded && (
+                    <IconButton
+                      label="거래내역 지우기"
+                      icon={<Trash2 size={13} />}
+                      variant="ghost"
+                      size="sm"
+                      onClick={async () => {
+                        setAppState(await api.deleteBank());
+                        showToast({ body: '거래내역 파일을 제거했습니다.', type: 'info' });
+                      }}
+                    />
+                  )}
+                </HStack>
+
+                {appState.bank.loaded ? (
+                  <Card padding={2} variant="muted">
+                    <VStack gap={0.5}>
+                      <HStack gap={1.5} align="center">
+                        <StatusDot variant="success" label="로드 완료" />
+                        <Text type="label" weight="semibold" maxLines={1}>
+                          {appState.bank.filename}
+                        </Text>
+                      </HStack>
+                      <Text type="supporting" color="secondary" hasTabularNumbers>
+                        {appState.bank.count.toLocaleString('ko-KR')}건 · {appState.bank.min_date} ~ {appState.bank.max_date}
+                      </Text>
+                    </VStack>
+                  </Card>
+                ) : null}
+
+                <Button
+                  label={appState.bank.loaded ? '다른 거래내역 올리기' : '거래내역 업로드 (.xlsx/.csv)'}
+                  variant={appState.bank.loaded ? 'secondary' : 'primary'}
+                  size="sm"
+                  width="100%"
+                  icon={<Upload size={14} />}
+                  isLoading={uploadingBank}
+                  onClick={() => bankInputRef.current?.click()}
+                />
+              </VStack>
+
+              <Divider />
+
+              {/* 2. Roster Slot */}
+              <VStack gap={1.5}>
+                <HStack justify="between" align="center">
+                  <HStack gap={1.5} align="center">
+                    <Users size={14} />
+                    <Text type="label" weight="semibold">단원 명단</Text>
+                  </HStack>
+                  {appState.roster.loaded && (
+                    <IconButton
+                      label="단원 명단 지우기"
+                      icon={<Trash2 size={13} />}
+                      variant="ghost"
+                      size="sm"
+                      onClick={async () => {
+                        setAppState(await api.deleteRoster());
+                        setRosterDraft('');
+                        showToast({ body: '단원 명단을 제거했습니다.', type: 'info' });
+                      }}
+                    />
+                  )}
+                </HStack>
+
+                <SegmentedControl
+                  label="명단 입력 방식"
+                  value={appState.roster_input_mode}
+                  onChange={async (v) => setAppState(await api.setRosterMode(v as 'excel' | 'text'))}
+                  layout="fill"
+                  size="sm"
+                >
+                  <SegmentedControlItem value="excel" label="엑셀 파일" />
+                  <SegmentedControlItem value="text" label="직접 붙여넣기" />
+                </SegmentedControl>
+
+                {appState.roster_input_mode === 'excel' ? (
+                  <VStack gap={2}>
+                    {appState.roster.loaded && appState.roster.source === 'excel' && (
+                      <Card padding={2} variant="muted">
+                        <VStack gap={1}>
+                          <HStack gap={1.5} align="center">
+                            <StatusDot variant="success" label="명단 로드됨" />
+                            <Text type="label" weight="semibold" maxLines={1}>
+                              {appState.roster.filename}
+                            </Text>
+                          </HStack>
+                          <Text type="supporting" color="secondary" hasTabularNumbers>
+                            단원 {appState.roster.count}명
+                            {appState.roster.excluded_count > 0
+                              ? ` (하차 등 ${appState.roster.excluded_count}건 제외)`
+                              : ''}
+                          </Text>
+                        </VStack>
+                      </Card>
+                    )}
+
+                    {appState.roster.sheets.length > 1 && (
+                      <Selector
+                        label="명단 시트"
+                        options={appState.roster.sheets.map((s) => ({ value: s, label: s }))}
+                        value={appState.roster.selected_sheet ?? undefined}
+                        onChange={async (v) => {
+                          if (v) setAppState(await api.setRosterSheet(v));
+                        }}
+                        size="sm"
+                      />
+                    )}
+
+                    <Button
+                      label={
+                        appState.roster.loaded && appState.roster.source === 'excel'
+                          ? '다른 명단 엑셀 올리기'
+                          : '명단 엑셀 업로드 (.xlsx)'
+                      }
+                      variant="secondary"
+                      size="sm"
+                      width="100%"
+                      icon={<FileSpreadsheet size={14} />}
+                      isLoading={uploadingRoster}
+                      onClick={() => rosterInputRef.current?.click()}
+                    />
+                  </VStack>
+                ) : (
+                  <VStack gap={2}>
+                    <TextArea
+                      label="단원 이름 (줄바꿈·쉼표 구분)"
+                      isLabelHidden
+                      placeholder={'홍길동\n김철수\n이영희'}
+                      value={rosterDraft}
+                      onChange={(v) => setRosterDraft(v)}
+                      rows={4}
+                      size="sm"
+                    />
+                    <Button
+                      label={`명단 적용${appState.roster.source === 'text' && appState.roster.count > 0 ? ` (${appState.roster.count}명)` : ''}`}
+                      variant="primary"
+                      size="sm"
+                      width="100%"
+                      onClick={handleRosterTextApply}
+                    />
+                  </VStack>
+                )}
+              </VStack>
+            </VStack>
+          )}
+        </VStack>
+      </SideNavSection>
+    </SideNav>
+  );
+
+  const meta = TAB_META[activeTab];
+
+  const topNav = (
+    <TopNav
+      label="상단 상태 바"
+      heading={
+        isCompactNav ? (
+          <HStack gap={1.5} align="center">
+            <img src={skkuoEmblem} alt="SKKUO" width={24} height={24} style={{ display: 'block' }} />
+            <Text type="label" weight="bold" style={SERIF_STYLE}>
+              SKKUO
+            </Text>
+          </HStack>
+        ) : undefined
+      }
+      startContent={
+        <HStack gap={3} align="center" wrap="wrap">
+          {appState.bank.loaded && (
+            <HStack gap={2} align="center">
+              <Divider orientation="vertical" />
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                거래 <strong>{appState.bank.count.toLocaleString('ko-KR')}건</strong>
+              </Text>
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                · {appState.bank.min_date} ~ {appState.bank.max_date}
+              </Text>
+              {appState.roster.loaded && (
+                <Text type="supporting" color="secondary" hasTabularNumbers>
+                  · 단원 <strong>{appState.roster.count}명</strong>
+                </Text>
+              )}
+            </HStack>
+          )}
+        </HStack>
+      }
+      endContent={
+        <HStack gap={2} align="center">
+          <HStack gap={1.5} align="center">
+            <StatusDot
+              variant={appState.data_mode === 'sample' ? 'accent' : appState.bank.loaded ? 'success' : 'neutral'}
+              label={appState.data_mode === 'sample' ? '샘플 모드' : '실제 데이터'}
+            />
+            <Text type="label" color="secondary">
+              {appState.data_mode === 'sample' ? '익명 샘플' : '로컬 실데이터'}
+            </Text>
+          </HStack>
+          {manualTotal > 0 && (
+            <Badge label={`수동 반영 ${manualTotal}건`} variant="info" />
+          )}
+          <IconButton
+            label={colorMode === 'light' ? '다크 모드로 전환' : '라이트 모드로 전환'}
+            tooltip={colorMode === 'light' ? '다크 모드' : '라이트 모드'}
+            icon={colorMode === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+            variant="ghost"
+            size="sm"
+            onClick={onToggleColorMode}
+          />
+        </HStack>
+      }
+    />
+  );
+
+  return (
+    <>
+      <input
+        ref={bankInputRef}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        style={{ display: 'none' }}
+        onChange={handleBankFileSelect}
+      />
+      <input
+        ref={rosterInputRef}
+        type="file"
+        accept=".xlsx"
+        style={{ display: 'none' }}
+        onChange={handleRosterFileSelect}
+      />
+
+      <AppShell variant="surface" topNav={topNav} sideNav={sideNav} contentPadding={4}>
+        <VStack gap={4} width="100%" maxWidth={1360} style={{ marginInline: 'auto' }}>
+          {!appState.bank.loaded ? (
+            <OnboardingView
+              sampleAvailable={appState.sample_available}
+              onUseSample={() => handleModeChange('sample')}
+              onTriggerBankUpload={() => bankInputRef.current?.click()}
+            />
+          ) : (
+            <>
+              <VStack gap={1}>
+                <Heading level={1} style={SERIF_STYLE}>
+                  {meta.title}
+                </Heading>
+                <Text type="supporting" color="secondary">
+                  {meta.subtitle}
+                </Text>
+              </VStack>
+
+              {activeTab === 'dues' && (
+                <DuesPage
+                  appState={appState}
+                  onStateChange={setAppState}
+                  onReviewCountChange={setReviewBadgeCount}
+                />
+              )}
+              {activeTab === 'music_camp' && (
+                <MusicCampPage appState={appState} onStateChange={setAppState} />
+              )}
+              {activeTab === 'ledger' && <LedgerPage appState={appState} />}
+              {activeTab === 'search' && <SearchPage appState={appState} />}
+            </>
+          )}
+        </VStack>
+      </AppShell>
+    </>
+  );
+}
+
+export default function App() {
+  const [colorMode, setColorMode] = useState<'light' | 'dark'>(() => {
+    try {
+      return (localStorage.getItem('skkuo_theme_mode') as 'light' | 'dark') || 'light';
+    } catch {
+      return 'light';
+    }
+  });
+
+  const toggleMode = () => {
+    setColorMode((prev) => {
+      const next = prev === 'light' ? 'dark' : 'light';
+      try {
+        localStorage.setItem('skkuo_theme_mode', next);
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  return (
+    <Theme theme={skkuoBrandTheme} mode={colorMode}>
+      <ToastViewport />
+      <LedgerWorkspace colorMode={colorMode} onToggleColorMode={toggleMode} />
+    </Theme>
+  );
+}
