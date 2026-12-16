@@ -321,11 +321,24 @@ function handleWriteReconciliation(req) {
       "=SUM(F2:F" + lastRow + ")",
       "", "", "", ""
     ]);
-    ws.getRange(1, 1, rows.length, headers.length).setValues(rows);
-    ws.getRange(1, 1, 1, headers.length).setBackground("#007C74").setFontColor("#FFFFFF").setFontWeight("bold");
+    ws.getRange(1, 1, rows.length, headers.length)
+      .setValues(rows)
+      .setVerticalAlignment("middle")
+      .setBorder(true, true, true, true, true, true, "#D1D5DB", SpreadsheetApp.BorderStyle.SOLID);
+    ws.getRange(1, 1, 1, headers.length)
+      .setBackground("#007C74").setFontColor("#FFFFFF").setFontWeight("bold").setHorizontalAlignment("center");
     ws.getRange(rows.length, 1, 1, headers.length).setBackground("#EEF4F3").setFontWeight("bold");
-    ws.getRange(2, 2, rows.length - 1, 1).setNumberFormat("#,##0");
-    ws.getRange(2, 5, rows.length - 1, 2).setNumberFormat("#,##0");
+    ws.getRange(2, 1, rows.length - 1, 1).setHorizontalAlignment("center");
+    ws.getRange(2, 3, rows.length - 1, 2).setHorizontalAlignment("center");
+    ws.getRange(2, 2, rows.length - 1, 1).setNumberFormat("#,##0").setHorizontalAlignment("right");
+    ws.getRange(2, 5, rows.length - 1, 2).setNumberFormat("#,##0").setHorizontalAlignment("right");
+
+    var mcWidths = [95, 115, 80, 120, 115, 105, 165, 165, 130, 160];
+    for (var mw = 0; mw < mcWidths.length; mw++) {
+      ws.setColumnWidth(mw + 1, mcWidths[mw]);
+    }
+    ws.setRowHeight(1, 32);
+    if (rows.length > 1) ws.setRowHeights(2, rows.length - 1, 26);
   } else {
     // SKKUO 정통 2단 명단(A:B, C:D) + F열 마지막 체크(미납) + H~J열 우측 요약 박스
     var roundLabel = String(req.roundName || sheetName);
@@ -399,16 +412,57 @@ function handleWriteReconciliation(req) {
     grid[4][8] = surchargeCollected;
     grid[4][9] = "=SUM(H5:I5)";
 
-    ws.getRange(1, 1, totalRows, 10).setValues(grid);
+    ws.getRange(1, 1, totalRows, 10).setValues(grid).setVerticalAlignment("middle").setFontSize(10);
+
+    // A:D 명단 영역 서식 & 테두리
+    ws.getRange(1, 1, lastMemberRow, 4)
+      .setHorizontalAlignment("center")
+      .setBorder(true, true, true, true, true, true, "#D1D5DB", SpreadsheetApp.BorderStyle.SOLID);
     ws.getRange(1, 1, 1, 4).setBackground("#007C74").setFontColor("#FFFFFF").setFontWeight("bold");
-    ws.getRange(2, 6, 1, 1).setBackground("#FF9900").setFontWeight("bold");
-    ws.getRange(2, 8, 1, 3).setBackground("#93C47D").setFontWeight("bold");
-    ws.getRange(3, 8, 3, 2).setBackground("#D9EAD3");
-    ws.getRange(5, 10, 1, 1).setBackground("#B7E1CD").setFontWeight("bold");
+
+    // 미납('x') 셀 연한 빨강 강조
+    for (var mr = 0; mr < half; mr++) {
+      if (left[mr] && left[mr]["납부여부"] === "x") {
+        ws.getRange(mr + 2, 1, 1, 2).setBackground("#FEF2F2");
+        ws.getRange(mr + 2, 2).setFontColor("#C62828").setFontWeight("bold");
+      }
+      if (right[mr] && right[mr]["납부여부"] === "x") {
+        ws.getRange(mr + 2, 3, 1, 2).setBackground("#FEF2F2");
+        ws.getRange(mr + 2, 4).setFontColor("#C62828").setFontWeight("bold");
+      }
+    }
+
+    // F열: 마지막 체크(미납) 서식
+    var unpaidBoxRows = Math.max(unpaid.length, 1) + 1;
+    ws.getRange(2, 6, unpaidBoxRows, 1)
+      .setHorizontalAlignment("center")
+      .setBorder(true, true, true, true, true, true, "#E5E7EB", SpreadsheetApp.BorderStyle.SOLID);
+    ws.getRange(2, 6, 1, 1).setBackground("#FF9900").setFontColor("#FFFFFF").setFontWeight("bold");
+    if (unpaid.length > 0) {
+      ws.getRange(3, 6, unpaid.length, 1).setBackground("#FFF7ED");
+    } else {
+      ws.getRange(3, 6, 1, 1).setBackground("#EEF4F3").setFontColor("#007C74").setFontWeight("bold");
+    }
+
+    // H~J열: 요약 박스 서식
+    ws.getRange(2, 8, 4, 3)
+      .setBorder(true, true, true, true, true, true, "#C6D9C6", SpreadsheetApp.BorderStyle.SOLID);
+    ws.getRange(2, 8, 1, 3).setBackground("#93C47D").setFontWeight("bold").setHorizontalAlignment("center");
+    ws.getRange(3, 8, 3, 2).setBackground("#D9EAD3").setHorizontalAlignment("right");
+    ws.getRange(3, 10, 2, 1).setBackground("#F6F9F8").setHorizontalAlignment("center");
+    ws.getRange(5, 10, 1, 1).setBackground("#B7E1CD").setFontWeight("bold").setHorizontalAlignment("right");
+    ws.getRange(3, 8, 1, 2).setNumberFormat("#,##0");
     ws.getRange(4, 8, 2, 3).setNumberFormat("#,##0");
+
+    // 한글 기준 넉넉한 고정 열 너비 (px) & 행 높이
+    var colWidths = [95, 165, 95, 165, 32, 150, 32, 130, 115, 135];
+    for (var cw = 0; cw < colWidths.length; cw++) {
+      ws.setColumnWidth(cw + 1, colWidths[cw]);
+    }
+    ws.setRowHeight(1, 32);
+    if (totalRows > 1) ws.setRowHeights(2, totalRows - 1, 26);
   }
 
-  ws.autoResizeColumns(1, 10);
   var syncMeta = saveSyncState(ss, req.workState, req.updatedBy);
 
   return {
@@ -478,14 +532,26 @@ function handleWriteSettlement(req) {
     aoaExp[1][5] = "=SUM(F4:F" + aoaExp.length + ")";
   }
 
-  wsExp.getRange(1, 1, aoaExp.length, 6).setValues(aoaExp);
+  wsExp.getRange(1, 1, aoaExp.length, 6).setValues(aoaExp).setVerticalAlignment("middle").setFontSize(10);
   wsExp.getRange(1, 3).setFontWeight("bold").setFontSize(12);
-  wsExp.getRange(2, 5, 1, 2).setBackground("#FFF2CC").setFontWeight("bold").setNumberFormat("#,##0");
-  wsExp.getRange(3, 1, 1, 6).setBackground("#007C74").setFontColor("#FFFFFF").setFontWeight("bold");
+  wsExp.getRange(2, 5, 1, 2)
+    .setBackground("#FFF2CC").setFontWeight("bold").setNumberFormat("#,##0")
+    .setBorder(true, true, true, true, true, true, "#D1D5DB", SpreadsheetApp.BorderStyle.SOLID);
+  wsExp.getRange(3, 1, 1, 6)
+    .setBackground("#007C74").setFontColor("#FFFFFF").setFontWeight("bold").setHorizontalAlignment("center");
   if (aoaExp.length >= 4) {
-    wsExp.getRange(4, 5, aoaExp.length - 3, 2).setNumberFormat("#,##0");
+    wsExp.getRange(3, 1, aoaExp.length - 2, 6)
+      .setBorder(true, true, true, true, true, true, "#E5E7EB", SpreadsheetApp.BorderStyle.SOLID);
+    wsExp.getRange(4, 5, aoaExp.length - 3, 2).setNumberFormat("#,##0").setHorizontalAlignment("right");
   }
-  wsExp.autoResizeColumns(1, 6);
+  var expWidths = [165, 175, 220, 200, 130, 145];
+  for (var ew = 0; ew < expWidths.length; ew++) {
+    wsExp.setColumnWidth(ew + 1, expWidths[ew]);
+  }
+  wsExp.setRowHeight(1, 30);
+  wsExp.setRowHeight(2, 28);
+  wsExp.setRowHeight(3, 30);
+  if (aoaExp.length >= 4) wsExp.setRowHeights(4, aoaExp.length - 3, 26);
 
   // 2) 후원 목록 시트
   var wsDonor = ss.getSheetByName(donorSheetName) || ss.insertSheet(donorSheetName);
@@ -516,12 +582,23 @@ function handleWriteSettlement(req) {
   aoaDonor[2][6] = "총 후원금";
   aoaDonor[2][7] = donors.length > 0 ? "=SUM(B2:B" + (donors.length + 1) + ")" : 0;
 
-  wsDonor.getRange(1, 1, donorRows, 8).setValues(aoaDonor);
-  wsDonor.getRange(1, 1, 1, 5).setBackground("#007C74").setFontColor("#FFFFFF").setFontWeight("bold");
-  wsDonor.getRange(2, 7, 2, 2).setBackground("#FCE5CD").setFontWeight("bold");
-  wsDonor.getRange(2, 2, donorRows - 1, 1).setNumberFormat("#,##0");
+  wsDonor.getRange(1, 1, donorRows, 8).setValues(aoaDonor).setVerticalAlignment("middle").setFontSize(10);
+  wsDonor.getRange(1, 1, Math.max(donors.length + 1, 2), 5)
+    .setBorder(true, true, true, true, true, true, "#E5E7EB", SpreadsheetApp.BorderStyle.SOLID);
+  wsDonor.getRange(1, 1, 1, 5)
+    .setBackground("#007C74").setFontColor("#FFFFFF").setFontWeight("bold").setHorizontalAlignment("center");
+  wsDonor.getRange(2, 7, 2, 2)
+    .setBackground("#FCE5CD").setFontWeight("bold")
+    .setBorder(true, true, true, true, true, true, "#E5C7A3", SpreadsheetApp.BorderStyle.SOLID);
+  wsDonor.getRange(2, 2, donorRows - 1, 1).setNumberFormat("#,##0").setHorizontalAlignment("right");
+  wsDonor.getRange(2, 8, 2, 1).setHorizontalAlignment("right");
   wsDonor.getRange(3, 8).setNumberFormat("#,##0");
-  wsDonor.autoResizeColumns(1, 8);
+  var donorWidths = [155, 130, 160, 165, 180, 32, 120, 145];
+  for (var dw = 0; dw < donorWidths.length; dw++) {
+    wsDonor.setColumnWidth(dw + 1, donorWidths[dw]);
+  }
+  wsDonor.setRowHeight(1, 30);
+  if (donorRows > 1) wsDonor.setRowHeights(2, donorRows - 1, 26);
 
   var syncMeta = saveSyncState(ss, req.workState, req.updatedBy);
   return {
