@@ -36,6 +36,8 @@ import {
 import { api } from './api';
 import { useIsNarrow } from './hooks';
 import { OnboardingView } from './components/OnboardingView';
+import { SheetsSyncPanel } from './components/SheetsSyncPanel';
+import { loadSheetsConfig, type SheetsConfig } from './engine/sheetsSync';
 import { DuesPage } from './pages/DuesPage';
 import { LedgerPage } from './pages/LedgerPage';
 import { MusicCampPage } from './pages/MusicCampPage';
@@ -85,6 +87,7 @@ function LedgerWorkspace({
   const [rosterDraft, setRosterDraft] = useState('');
   const [uploadingBank, setUploadingBank] = useState(false);
   const [uploadingRoster, setUploadingRoster] = useState(false);
+  const [sheetsConfig, setSheetsConfig] = useState<SheetsConfig>(loadSheetsConfig);
 
   const bankInputRef = useRef<HTMLInputElement | null>(null);
   const rosterInputRef = useRef<HTMLInputElement | null>(null);
@@ -464,6 +467,19 @@ function LedgerWorkspace({
           )}
         </VStack>
       </SideNavSection>
+
+      <Divider />
+
+      <SideNavSection title="협업 동기화">
+        <SheetsSyncPanel
+          config={sheetsConfig}
+          onConfigChange={setSheetsConfig}
+          onAppStateChange={(next) => {
+            setAppState(next);
+            setRosterDraft(next.roster_text_raw || '');
+          }}
+        />
+      </SideNavSection>
     </SideNav>
   );
 
@@ -570,13 +586,25 @@ function LedgerWorkspace({
                   appState={appState}
                   onStateChange={setAppState}
                   onReviewCountChange={setReviewBadgeCount}
+                  sheetsConfig={sheetsConfig}
+                  onSheetsConfigChange={setSheetsConfig}
                 />
               )}
               {activeTab === 'music_camp' && (
-                <MusicCampPage appState={appState} onStateChange={setAppState} />
+                <MusicCampPage
+                  appState={appState}
+                  onStateChange={setAppState}
+                  sheetsConfig={sheetsConfig}
+                  onSheetsConfigChange={setSheetsConfig}
+                />
               )}
               {activeTab === 'ledger' && (
-                <LedgerPage appState={appState} onStateChange={setAppState} />
+                <LedgerPage
+                  appState={appState}
+                  onStateChange={setAppState}
+                  sheetsConfig={sheetsConfig}
+                  onSheetsConfigChange={setSheetsConfig}
+                />
               )}
               {activeTab === 'search' && <SearchPage appState={appState} />}
             </>

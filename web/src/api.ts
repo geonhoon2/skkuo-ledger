@@ -41,6 +41,7 @@ import type {
   RawTxRow,
   RosterMeta,
   SearchResponse,
+  WorkState,
 } from './types';
 
 // ----------------------------------------------------------------------
@@ -549,6 +550,46 @@ export const api = {
     realMcSlot = null;
     mcAmountsCache = [];
     metaState = defaultPersistedMeta();
+    return buildStatePayload();
+  },
+
+  importFromSheet: async (payload: {
+    members?: string[];
+    workState?: WorkState | null;
+  }): Promise<AppStatePayload> => {
+    await ensureInitialized();
+    if (payload.members && payload.members.length > 0) {
+      metaState.roster_input_mode = 'text';
+      metaState.roster_text_raw = payload.members.join('\n');
+    }
+    if (payload.workState) {
+      const ws = payload.workState;
+      const toNumLinks = (src?: Record<string, { member: string; amount: number | null }>) => {
+        const out: Record<number, ManualLinkEntry> = {};
+        if (!src) return out;
+        for (const [k, v] of Object.entries(src)) {
+          out[Number(k)] = { member: String(v.member), amount: v.amount === null ? null : Number(v.amount) };
+        }
+        return out;
+      };
+      const toNumStr = (src?: Record<string, string>) => {
+        const out: Record<number, string> = {};
+        if (!src) return out;
+        for (const [k, v] of Object.entries(src)) {
+          out[Number(k)] = String(v);
+        }
+        return out;
+      };
+      metaState.manual_links = toNumLinks(ws.manual_links);
+      metaState.ignored_tx_ids = Array.isArray(ws.ignored_tx_ids) ? ws.ignored_tx_ids.map(Number) : [];
+      metaState.mc_manual_links = toNumLinks(ws.mc_manual_links);
+      metaState.mc_ignored_tx_ids = Array.isArray(ws.mc_ignored_tx_ids) ? ws.mc_ignored_tx_ids.map(Number) : [];
+      metaState.dues_member_overrides = { ...(ws.dues_member_overrides ?? {}) };
+      metaState.mc_member_overrides = { ...(ws.mc_member_overrides ?? {}) };
+      metaState.expense_cat_overrides = toNumStr(ws.expense_cat_overrides);
+      metaState.income_cat_overrides = toNumStr(ws.income_cat_overrides);
+    }
+    savePersistedMeta(metaState);
     return buildStatePayload();
   },
 

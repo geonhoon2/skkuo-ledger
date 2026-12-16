@@ -28,18 +28,26 @@ import { useToast } from '@astryxdesign/core/Toast';
 import { Token } from '@astryxdesign/core/Token';
 import { Toolbar } from '@astryxdesign/core/Toolbar';
 import { VStack } from '@astryxdesign/core/VStack';
-import { CheckCircle2, Download, FileSpreadsheet, Trash2 } from 'lucide-react';
+import { CheckCircle2, CloudUpload, Download, FileSpreadsheet, Trash2 } from 'lucide-react';
 import { api, asIsoDate, fmtKRW } from '../api';
 import { KpiCard } from '../components/KpiCard';
 import { ReviewQueue } from '../components/ReviewQueue';
+import { isSheetsReady, saveSheetsConfig, type SheetsConfig, sheetsSync } from '../engine/sheetsSync';
 import type { AppStatePayload, McReconcileResponse, MemberStatusRow } from '../types';
 
 interface MusicCampPageProps {
   appState: AppStatePayload;
   onStateChange: (next: AppStatePayload) => void;
+  sheetsConfig?: SheetsConfig;
+  onSheetsConfigChange?: (next: SheetsConfig) => void;
 }
 
-export function MusicCampPage({ appState, onStateChange }: MusicCampPageProps) {
+export function MusicCampPage({
+  appState,
+  onStateChange,
+  sheetsConfig,
+  onSheetsConfigChange,
+}: MusicCampPageProps) {
   const showToast = useToast();
   const minD = appState.bank.min_date;
   const maxD = appState.bank.max_date;
@@ -53,6 +61,7 @@ export function MusicCampPage({ appState, onStateChange }: MusicCampPageProps) {
   const [uploading, setUploading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [syncingSheet, setSyncingSheet] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [result, setResult] = useState<McReconcileResponse | null>(null);
   const [filterMode, setFilterMode] = useState<'all' | 'unpaid' | 'paid' | 'special'>('all');
@@ -446,7 +455,7 @@ export function MusicCampPage({ appState, onStateChange }: MusicCampPageProps) {
               {loading && <Spinner size="sm" />}
             </HStack>
 
-            <HStack gap={2}>
+            <HStack gap={2} wrap="wrap">
               <Button
                 label="정산표 지우기"
                 variant="ghost"
@@ -454,6 +463,51 @@ export function MusicCampPage({ appState, onStateChange }: MusicCampPageProps) {
                 icon={<Trash2 size={14} />}
                 onClick={handleRemoveFile}
               />
+              {sheetsConfig && isSheetsReady(sheetsConfig) && (
+                <Button
+                  label="구글 시트에 반영"
+                  variant="secondary"
+                  size="sm"
+                  icon={<CloudUpload size={15} />}
+                  isLoading={syncingSheet}
+                  isDisabled={!result}
+                  onClick={async () => {
+                    if (!result || !sheetsConfig) return;
+                    setSyncingSheet(true);
+                    try {
+                      const res = await sheetsSync.writeReconciliation(sheetsConfig, {
+                        sheetName: '뮤직캠프 정산',
+                        roundName: '뮤직캠프 정산',
+                        isPersonalized: true,
+                        targetAmount: 0,
+                        surchargeAmount: 0,
+                        memberStatus: result.member_status,
+                        workState: appState.work_state,
+                      });
+                      if (res.syncMeta && onSheetsConfigChange) {
+                        const updated: SheetsConfig = {
+                          ...sheetsConfig,
+                          sheetNames: sheetsConfig.sheetNames.includes(res.sheetName)
+                            ? sheetsConfig.sheetNames
+                            : [...sheetsConfig.sheetNames, res.sheetName],
+                          lastSyncedBy: res.syncMeta.updatedBy,
+                          lastSyncedAt: res.syncMeta.updatedAt,
+                        };
+                        saveSheetsConfig(updated);
+                        onSheetsConfigChange(updated);
+                      }
+                      showToast({
+                        body: `구글 시트 '${res.sheetName}' 탭에 ${res.rowCount}명 뮤캠 정산 결과를 반영했습니다.`,
+                        type: 'info',
+                      });
+                    } catch (err) {
+                      showToast({ body: (err as Error).message, type: 'error' });
+                    } finally {
+                      setSyncingSheet(false);
+                    }
+                  }}
+                />
+              )}
               <Button
                 label="뮤직캠프 정산 엑셀 저장"
                 variant="primary"

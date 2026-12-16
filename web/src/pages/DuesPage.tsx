@@ -39,6 +39,7 @@ import { VStack } from '@astryxdesign/core/VStack';
 import {
   CalendarRange,
   CheckCircle2,
+  CloudUpload,
   Download,
   Filter,
   MessageSquareText,
@@ -47,6 +48,7 @@ import {
 } from 'lucide-react';
 import { api, asIsoDate, fmtKRW } from '../api';
 import { KpiCard } from '../components/KpiCard';
+import { isSheetsReady, saveSheetsConfig, type SheetsConfig, sheetsSync } from '../engine/sheetsSync';
 import { useIsNarrow } from '../hooks';
 import { ReviewQueue } from '../components/ReviewQueue';
 import type { AppStatePayload, DuesReconcileResponse, MemberStatusRow } from '../types';
@@ -64,11 +66,19 @@ interface DuesPageProps {
   appState: AppStatePayload;
   onStateChange: (next: AppStatePayload) => void;
   onReviewCountChange?: (count: number) => void;
+  sheetsConfig?: SheetsConfig;
+  onSheetsConfigChange?: (next: SheetsConfig) => void;
 }
 
 const CLUB_ACCOUNT = '우리 1005-903-992337 (성균관대 오케스트라)';
 
-export function DuesPage({ appState, onStateChange, onReviewCountChange }: DuesPageProps) {
+export function DuesPage({
+  appState,
+  onStateChange,
+  onReviewCountChange,
+  sheetsConfig,
+  onSheetsConfigChange,
+}: DuesPageProps) {
   const showToast = useToast();
   const minD = appState.bank.min_date;
   const maxD = appState.bank.max_date;
@@ -94,6 +104,7 @@ export function DuesPage({ appState, onStateChange, onReviewCountChange }: DuesP
   const [result, setResult] = useState<DuesReconcileResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [syncingSheet, setSyncingSheet] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const isNarrow = useIsNarrow();
@@ -555,8 +566,53 @@ export function DuesPage({ appState, onStateChange, onReviewCountChange }: DuesP
               )}
             </HStack>
 
-            <HStack gap={2} align="center">
+            <HStack gap={2} align="center" wrap="wrap">
               {loading && <Spinner size="sm" />}
+              {sheetsConfig && isSheetsReady(sheetsConfig) && (
+                <Button
+                  label="구글 시트에 반영"
+                  variant="secondary"
+                  size="sm"
+                  icon={<CloudUpload size={15} />}
+                  isLoading={syncingSheet}
+                  isDisabled={!result}
+                  onClick={async () => {
+                    if (!result || !sheetsConfig) return;
+                    setSyncingSheet(true);
+                    try {
+                      const res = await sheetsSync.writeReconciliation(sheetsConfig, {
+                        sheetName: roundName,
+                        roundName,
+                        isPersonalized: false,
+                        targetAmount,
+                        surchargeAmount,
+                        memberStatus: result.member_status,
+                        workState: appState.work_state,
+                      });
+                      if (res.syncMeta && onSheetsConfigChange) {
+                        const updated: SheetsConfig = {
+                          ...sheetsConfig,
+                          sheetNames: sheetsConfig.sheetNames.includes(res.sheetName)
+                            ? sheetsConfig.sheetNames
+                            : [...sheetsConfig.sheetNames, res.sheetName],
+                          lastSyncedBy: res.syncMeta.updatedBy,
+                          lastSyncedAt: res.syncMeta.updatedAt,
+                        };
+                        saveSheetsConfig(updated);
+                        onSheetsConfigChange(updated);
+                      }
+                      showToast({
+                        body: `구글 시트 '${res.sheetName}' 탭에 ${res.rowCount}명 결과를 반영했습니다.`,
+                        type: 'info',
+                      });
+                    } catch (err) {
+                      showToast({ body: (err as Error).message, type: 'error' });
+                    } finally {
+                      setSyncingSheet(false);
+                    }
+                  }}
+                />
+              )}
               <Button
                 label={`${roundName} 엑셀 저장`}
                 variant="primary"

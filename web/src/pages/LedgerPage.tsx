@@ -27,10 +27,11 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { useToast } from '@astryxdesign/core/Toast';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
-import { ArrowDownLeft, ArrowUpRight, Download, HeartHandshake, ReceiptText, Scale } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, CloudUpload, Download, HeartHandshake, ReceiptText, Scale } from 'lucide-react';
 import { api, asIsoDate, fmtKRW } from '../api';
 import { KpiCard } from '../components/KpiCard';
 import { EXPENSE_CATEGORY_OPTIONS, INCOME_CATEGORY_OPTIONS } from '../engine/ledger';
+import { isSheetsReady, saveSheetsConfig, type SheetsConfig, sheetsSync } from '../engine/sheetsSync';
 import type {
   AppStatePayload,
   CategorySummaryRow,
@@ -126,9 +127,16 @@ function loadSavedDuesRounds(): DuesRoundSetting[] {
 interface LedgerPageProps {
   appState: AppStatePayload;
   onStateChange: (next: AppStatePayload) => void;
+  sheetsConfig?: SheetsConfig;
+  onSheetsConfigChange?: (next: SheetsConfig) => void;
 }
 
-export function LedgerPage({ appState, onStateChange }: LedgerPageProps) {
+export function LedgerPage({
+  appState,
+  onStateChange,
+  sheetsConfig,
+  onSheetsConfigChange,
+}: LedgerPageProps) {
   const showToast = useToast();
   const minD = appState.bank.min_date;
   const maxD = appState.bank.max_date;
@@ -139,6 +147,7 @@ export function LedgerPage({ appState, onStateChange }: LedgerPageProps) {
   const [duesRounds, setDuesRounds] = useState<DuesRoundSetting[]>(loadSavedDuesRounds);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [syncingSheet, setSyncingSheet] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [data, setData] = useState<LedgerResponse | null>(null);
   const [expPage, setExpPage] = useState(1);
@@ -440,15 +449,58 @@ export function LedgerPage({ appState, onStateChange }: LedgerPageProps) {
               <Heading level={4}>기간별 수입·지출 자동 결산</Heading>
               {loading && <Spinner size="sm" />}
             </HStack>
-            <Button
-              label="결산 보고서 엑셀 저장 (.xlsx)"
-              variant="primary"
-              size="sm"
-              icon={<Download size={15} />}
-              isLoading={exporting}
-              isDisabled={!data}
-              onClick={handleExport}
-            />
+            <HStack gap={2} align="center" wrap="wrap">
+              {sheetsConfig && isSheetsReady(sheetsConfig) && (
+                <Button
+                  label="구글 시트에 반영"
+                  variant="secondary"
+                  size="sm"
+                  icon={<CloudUpload size={15} />}
+                  isLoading={syncingSheet}
+                  isDisabled={!data}
+                  onClick={async () => {
+                    if (!data || !sheetsConfig) return;
+                    setSyncingSheet(true);
+                    try {
+                      const res = await sheetsSync.writeSettlement(sheetsConfig, {
+                        expenseSheetName: '지출 내역',
+                        donorSheetName: '후원 목록',
+                        expenseDetail: data.expense_detail,
+                        expenseSummary: data.expense_summary,
+                        incomeDetail: data.income_detail,
+                        workState: appState.work_state,
+                      });
+                      if (res.syncMeta && onSheetsConfigChange) {
+                        const updated: SheetsConfig = {
+                          ...sheetsConfig,
+                          lastSyncedBy: res.syncMeta.updatedBy,
+                          lastSyncedAt: res.syncMeta.updatedAt,
+                        };
+                        saveSheetsConfig(updated);
+                        onSheetsConfigChange(updated);
+                      }
+                      showToast({
+                        body: `구글 시트 '${res.expenseSheetName}'(${res.expenseCount}건)·'${res.donorSheetName}'(${res.donorCount}건) 업데이트 완료`,
+                        type: 'info',
+                      });
+                    } catch (err) {
+                      showToast({ body: (err as Error).message, type: 'error' });
+                    } finally {
+                      setSyncingSheet(false);
+                    }
+                  }}
+                />
+              )}
+              <Button
+                label="결산 보고서 엑셀 저장 (.xlsx)"
+                variant="primary"
+                size="sm"
+                icon={<Download size={15} />}
+                isLoading={exporting}
+                isDisabled={!data}
+                onClick={handleExport}
+              />
+            </HStack>
           </HStack>
 
           <Grid columns={{ minWidth: 180, max: 3 }} gap={3}>

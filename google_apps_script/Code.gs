@@ -1,0 +1,535 @@
+/**
+ * SKKUO 회계 정산 자동화 웹앱 <-> 구글 스프레드시트 양방향 연동 브릿지
+ *
+ * 설치 방법:
+ * 1. 공유 구글 스프레드시트 상단 메뉴 [확장 프로그램] -> [Apps Script] 클릭
+ * 2. 기존 코드를 모두 지우고 이 파일 전체를 붙여넣기
+ * 3. 아래 SECRET_KEY를 회계부 2명만 아는 비밀번호로 변경 후 저장(Ctrl+S)
+ * 4. 우측 상단 [배포] -> [새 배포] -> 유형: [웹 앱]
+ *    - 실행 주체: 나(Me)
+ *    - 액세스 권한: 모든 사용자(Anyone)
+ * 5. 발급된 웹 앱 URL과 SECRET_KEY를 skkuo-ledger 사이드바 [구글 시트 연동]에 입력
+ */
+
+// ★ 반드시 회계부만 아는 비밀번호로 변경하세요!
+var SECRET_KEY = "skkuo40-change-me";
+
+var SYNC_SHEET_NAME = "_SKKUO_SYNC";
+var IGNORED_TOKENS = {
+  "이름": true, "성명": true, "단원명": true, "하차": true,
+  "미참여": true, "합계": true, "총원": true, "비고": true,
+  "none": true, "nan": true, "": true
+};
+
+function doGet() {
+  return jsonOut({ ok: true, service: "skkuo-ledger-sheets-bridge", version: "1.0" });
+}
+
+function doPost(e) {
+  try {
+    if (!e || !e.postData || !e.postData.contents) {
+      return jsonOut({ ok: false, error: "요청 본문이 비어 있습니다." });
+    }
+    var req = JSON.parse(e.postData.contents);
+    if (!req || String(req.secret || "") !== SECRET_KEY) {
+      return jsonOut({ ok: false, error: "비밀번호(SECRET_KEY)가 일치하지 않습니다." });
+    }
+
+    var action = String(req.action || "");
+    if (action === "ping") {
+      return jsonOut(handlePing());
+    }
+    if (action === "read_roster") {
+      return jsonOut(handleReadRoster(req));
+    }
+    if (action === "sync_pull") {
+      return jsonOut(handleSyncPull());
+    }
+    if (action === "write_reconciliation") {
+      return jsonOut(handleWriteReconciliation(req));
+    }
+    if (action === "write_settlement") {
+      return jsonOut(handleWriteSettlement(req));
+    }
+
+    return jsonOut({ ok: false, error: "지원하지 않는 action입니다: " + action });
+  } catch (err) {
+    return jsonOut({ ok: false, error: String(err && err.message ? err.message : err) });
+  }
+}
+
+function jsonOut(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ----------------------------------------------------------------------
+// Action A: ping — 연결 확인 및 시트 목록 반환
+// ----------------------------------------------------------------------
+function handlePing() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheets = ss.getSheets()
+    .map(function (s) { return s.getName(); })
+    .filter(function (name) { return name !== SYNC_SHEET_NAME; });
+  return {
+    ok: true,
+    spreadsheetTitle: ss.getName(),
+    sheetNames: sheets
+  };
+}
+
+// ----------------------------------------------------------------------
+// Action B: read_roster — 2단 명단 또는 뮤캠 차등 명단 읽기
+// ----------------------------------------------------------------------
+function handleReadRoster(req) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheetName = req.sheetName ? String(req.sheetName) : "";
+  var ws = sheetName ? ss.getSheetByName(sheetName) : ss.getSheets()[0];
+  if (!ws) {
+    return { ok: false, error: "시트를 찾을 수 없습니다: " + sheetName };
+  }
+
+  var mode = String(req.mode || "dues"); // "dues" | "music_camp"
+  var values = ws.getDataRange().getValues();
+  if (!values || values.length === 0) {
+    return { ok: false, error: "선택한 시트에 데이터가 없습니다." };
+  }
+
+  if (mode === "music_camp") {
+    return readPersonalizedTargets(values, ws.getName(), req.amountColName || "");
+  }
+
+  // SKKUO 2단 명단(A열 + C열) 또는 1단 명단(A열) 자동 판별
+  var r0 = values[0] || [];
+  var r1 = values[1] || [];
+  var c0 = String(r0[0] || "").trim();
+  var c1 = String(r0[1] || "").trim();
+  var c2 = String(r0[2] || "").trim();
+  var c3 = String(r0[3] || "").trim();
+  var r1c2 = String(r1[2] || "").trim();
+
+  var isTwoCol = (
+    c2 === "이름" || c2 === "성명" || c2 === "단원명" ||
+    c3.indexOf("차(") >= 0 || c3.indexOf("회비") >= 0 ||
+    /^[가-힣]{2,4}$/.test(r1c2)
+  );
+  var nameCols = isTwoCol ? [0, 2] : [0];
+  var startRow = (c0 === "이름" || c0 === "성명" || c0 === "단원명" || c1.indexOf("회비") >= 0) ? 1 : 0;
+
+  var members = [];
+  var seen = {};
+  var excludedCount = 0;
+  var emptyStreak = 0;
+
+  for (var r = startRow; r < values.length; r++) {
+    var row = values[r] || [];
+    var allEmpty = true;
+    for (var i = 0; i < nameCols.length; i++) {
+      if (String(row[nameCols[i]] || "").trim() !== "") {
+        allEmpty = false;
+        break;
+      }
+    }
+    if (allEmpty) {
+      emptyStreak++;
+      if (emptyStreak >= 10) break;
+      continue;
+    }
+    emptyStreak = 0;
+
+    for (var j = 0; j < nameCols.length; j++) {
+      var name = String(row[nameCols[j]] || "").trim();
+      if (!name) continue;
+      if (IGNORED_TOKENS[name.toLowerCase()] || name.indexOf("하차") >= 0) {
+        if (name !== "이름" && name !== "성명") excludedCount++;
+        continue;
+      }
+      if (!seen[name]) {
+        seen[name] = true;
+        members.push(name);
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    mode: "dues",
+    sheetName: ws.getName(),
+    members: members,
+    excludedCount: excludedCount
+  };
+}
+
+function readPersonalizedTargets(values, sheetName, amountColName) {
+  var headerRowIdx = 0;
+  var scanLimit = Math.min(10, values.length);
+  for (var r = 0; r < scanLimit; r++) {
+    var row = values[r] || [];
+    for (var c = 0; c < row.length; c++) {
+      var v = String(row[c] || "").trim();
+      if (v === "이름" || v === "성명" || v === "단원명") {
+        headerRowIdx = r;
+        break;
+      }
+    }
+  }
+
+  var headerRow = values[headerRowIdx] || [];
+  var nameCol = 0;
+  var headers = {};
+  for (var col = 0; col < headerRow.length; col++) {
+    var h = String(headerRow[col] || "").trim();
+    if (h) {
+      headers[col] = h;
+      if (h === "이름" || h === "성명" || h === "단원명") nameCol = col;
+    }
+  }
+
+  var chosenCol = -1;
+  var chosenLabel = "";
+  if (amountColName) {
+    for (var k in headers) {
+      if (headers[k] === amountColName) {
+        chosenCol = Number(k);
+        chosenLabel = headers[k];
+        break;
+      }
+    }
+  }
+  if (chosenCol < 0) {
+    var kws = ["내셔야", "청구", "잔금", "납부금액", "입금액", "총비용", "금액"];
+    for (var ki = 0; ki < kws.length && chosenCol < 0; ki++) {
+      for (var hc in headers) {
+        if (Number(hc) !== nameCol && headers[hc].indexOf(kws[ki]) >= 0) {
+          chosenCol = Number(hc);
+          chosenLabel = headers[hc];
+          break;
+        }
+      }
+    }
+  }
+  if (chosenCol < 0) {
+    return { ok: false, error: "개인별 청구 금액 열을 찾지 못했습니다." };
+  }
+
+  var targets = {};
+  for (var rr = headerRowIdx + 1; rr < values.length; rr++) {
+    var rrRow = values[rr] || [];
+    var nm = String(rrRow[nameCol] || "").trim();
+    if (!nm || IGNORED_TOKENS[nm.toLowerCase()] || nm.indexOf("하차") >= 0) continue;
+    var rawAmt = String(rrRow[chosenCol] || "").replace(/,/g, "").replace(/원/g, "").trim();
+    var amt = Math.round(Number(rawAmt));
+    if (amt > 0 && isFinite(amt)) {
+      targets[nm] = amt;
+    }
+  }
+
+  return {
+    ok: true,
+    mode: "music_camp",
+    sheetName: sheetName,
+    chosenCol: chosenLabel,
+    memberTargets: targets
+  };
+}
+
+// ----------------------------------------------------------------------
+// Action C: sync_pull — 숨김 시트 _SKKUO_SYNC에서 공유 작업 상태 읽기
+// ----------------------------------------------------------------------
+function getOrCreateSyncSheet(ss) {
+  var ws = ss.getSheetByName(SYNC_SHEET_NAME);
+  if (!ws) {
+    ws = ss.insertSheet(SYNC_SHEET_NAME);
+    ws.getRange(1, 1, 1, 3).setValues([["work_state_json", "updated_by", "updated_at"]]);
+    ws.hideSheet();
+  }
+  return ws;
+}
+
+function saveSyncState(ss, workState, updatedBy) {
+  if (!workState) return null;
+  var ws = getOrCreateSyncSheet(ss);
+  var nowStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || "Asia/Seoul", "yyyy-MM-dd HH:mm:ss");
+  var actor = String(updatedBy || "회계부");
+  ws.getRange(2, 1, 1, 3).setValues([[JSON.stringify(workState), actor, nowStr]]);
+  return { updatedBy: actor, updatedAt: nowStr };
+}
+
+function handleSyncPull() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ws = ss.getSheetByName(SYNC_SHEET_NAME);
+  if (!ws) {
+    return { ok: true, hasSyncData: false, workState: null, updatedBy: "", updatedAt: "" };
+  }
+  var row = ws.getRange(2, 1, 1, 3).getValues()[0];
+  var rawJson = String(row[0] || "").trim();
+  if (!rawJson) {
+    return { ok: true, hasSyncData: false, workState: null, updatedBy: "", updatedAt: "" };
+  }
+  return {
+    ok: true,
+    hasSyncData: true,
+    workState: JSON.parse(rawJson),
+    updatedBy: String(row[1] || ""),
+    updatedAt: String(row[2] || "")
+  };
+}
+
+// ----------------------------------------------------------------------
+// Action D: write_reconciliation — SKKUO 정통 2단 양식(o/x) + 요약 박스 쓰기
+// ----------------------------------------------------------------------
+function handleWriteReconciliation(req) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheetName = String(req.sheetName || req.roundName || "연주회비").slice(0, 50);
+  var ws = ss.getSheetByName(sheetName);
+  if (!ws) {
+    ws = ss.insertSheet(sheetName);
+  } else {
+    ws.clear();
+  }
+
+  var members = req.memberStatus || [];
+  var isPersonalized = Boolean(req.isPersonalized);
+  var targetAmount = Number(req.targetAmount || 0);
+  var surchargeAmount = Number(req.surchargeAmount || 0);
+
+  if (isPersonalized) {
+    var headers = ["이름", "청구금액", "납부여부", "구분", "납부금액", "차액", "입금일시", "입금자명(원본)", "매칭방식", "비고"];
+    var rows = [headers];
+    for (var i = 0; i < members.length; i++) {
+      var m = members[i];
+      rows.push([
+        m["이름"] || "",
+        Number(m["청구금액"] || 0),
+        m["납부여부"] || "x",
+        m["구분"] || "",
+        Number(m["납부금액"] || 0),
+        Number(m["차액"] || 0),
+        m["입금일시"] || "",
+        m["입금자명(원본)"] || m["기재내용"] || "",
+        m["매칭방식"] || "",
+        m["비고"] || ""
+      ]);
+    }
+    var lastRow = rows.length;
+    rows.push([
+      "합계 / 완납인원",
+      "=SUM(B2:B" + lastRow + ")",
+      '=COUNTIF(C2:C' + lastRow + ',"o")',
+      "",
+      "=SUM(E2:E" + lastRow + ")",
+      "=SUM(F2:F" + lastRow + ")",
+      "", "", "", ""
+    ]);
+    ws.getRange(1, 1, rows.length, headers.length).setValues(rows);
+    ws.getRange(1, 1, 1, headers.length).setBackground("#007C74").setFontColor("#FFFFFF").setFontWeight("bold");
+    ws.getRange(rows.length, 1, 1, headers.length).setBackground("#EEF4F3").setFontWeight("bold");
+    ws.getRange(2, 2, rows.length - 1, 1).setNumberFormat("#,##0");
+    ws.getRange(2, 5, rows.length - 1, 2).setNumberFormat("#,##0");
+  } else {
+    // SKKUO 정통 2단 명단(A:B, C:D) + F열 마지막 체크(미납) + H~J열 우측 요약 박스
+    var roundLabel = String(req.roundName || sheetName);
+    var colTitle = targetAmount > 0 ? roundLabel + "(" + targetAmount.toLocaleString() + ")" : roundLabel;
+    var half = Math.ceil(members.length / 2);
+    var left = members.slice(0, half);
+    var right = members.slice(half);
+
+    var unpaid = [];
+    var lateCount = 0;
+    var totalCollected = 0;
+    for (var k = 0; k < members.length; k++) {
+      var item = members[k];
+      if (item["납부여부"] === "x") {
+        unpaid.push(item["이름"]);
+      } else {
+        totalCollected += Number(item["납부금액"] || 0);
+        if (String(item["구분"] || "").indexOf("할증") >= 0) lateCount++;
+      }
+    }
+    var surchargeCollected = lateCount * surchargeAmount;
+    var baseCollected = totalCollected - surchargeCollected;
+
+    var totalRows = Math.max(half + 1, unpaid.length + 2, 7);
+    var grid = [];
+    for (var r = 0; r < totalRows; r++) {
+      grid.push(["", "", "", "", "", "", "", "", "", ""]);
+    }
+
+    grid[0][0] = "이름";
+    grid[0][1] = colTitle;
+    grid[0][2] = "이름";
+    grid[0][3] = colTitle;
+
+    for (var idx = 0; idx < half; idx++) {
+      if (left[idx]) {
+        grid[idx + 1][0] = left[idx]["이름"] || "";
+        grid[idx + 1][1] = left[idx]["납부여부"] || "x";
+      }
+      if (right[idx]) {
+        grid[idx + 1][2] = right[idx]["이름"] || "";
+        grid[idx + 1][3] = right[idx]["납부여부"] || "x";
+      }
+    }
+
+    // F열: 마지막 체크 (미납자)
+    grid[1][5] = "마지막 체크(미납)";
+    if (unpaid.length === 0) {
+      grid[2][5] = "전원 완납";
+    } else {
+      for (var u = 0; u < unpaid.length; u++) {
+        grid[u + 2][5] = unpaid[u];
+      }
+    }
+
+    // H~J열: 요약 박스
+    var lastMemberRow = half + 1;
+    grid[1][7] = roundLabel;
+    grid[1][8] = "할증(10%)";
+    grid[1][9] = "총 수납액";
+
+    grid[2][7] = '=COUNTIF(B2:B' + lastMemberRow + ',"o")+COUNTIF(D2:D' + lastMemberRow + ',"o")';
+    grid[2][8] = lateCount;
+    grid[2][9] = "명";
+
+    grid[3][7] = targetAmount;
+    grid[3][8] = surchargeAmount;
+    grid[3][9] = "원(단가)";
+
+    grid[4][7] = baseCollected;
+    grid[4][8] = surchargeCollected;
+    grid[4][9] = "=SUM(H5:I5)";
+
+    ws.getRange(1, 1, totalRows, 10).setValues(grid);
+    ws.getRange(1, 1, 1, 4).setBackground("#007C74").setFontColor("#FFFFFF").setFontWeight("bold");
+    ws.getRange(2, 6, 1, 1).setBackground("#FF9900").setFontWeight("bold");
+    ws.getRange(2, 8, 1, 3).setBackground("#93C47D").setFontWeight("bold");
+    ws.getRange(3, 8, 3, 2).setBackground("#D9EAD3");
+    ws.getRange(5, 10, 1, 1).setBackground("#B7E1CD").setFontWeight("bold");
+    ws.getRange(4, 8, 2, 3).setNumberFormat("#,##0");
+  }
+
+  ws.autoResizeColumns(1, 10);
+  var syncMeta = saveSyncState(ss, req.workState, req.updatedBy);
+
+  return {
+    ok: true,
+    sheetName: ws.getName(),
+    rowCount: members.length,
+    syncMeta: syncMeta
+  };
+}
+
+// ----------------------------------------------------------------------
+// Action E: write_settlement — 지출 내역(소계 SUM) & 후원 목록 업데이트
+// ----------------------------------------------------------------------
+function handleWriteSettlement(req) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var expSheetName = String(req.expenseSheetName || "지출 내역");
+  var donorSheetName = String(req.donorSheetName || "후원 목록");
+
+  var expDetail = req.expenseDetail || [];
+  var expSummary = req.expenseSummary || [];
+  var incDetail = req.incomeDetail || [];
+
+  // 1) 지출 내역 시트
+  var wsExp = ss.getSheetByName(expSheetName) || ss.insertSheet(expSheetName);
+  wsExp.clear();
+
+  var aoaExp = [
+    ["", "", "SKKUO 연주회 지출 내역", "", "", ""],
+    ["", "", "", "", "총 지출", 0],
+    ["거래일시", "항목(카테고리)", "거래처·기재내용", "메모", "상세금액(₩)", "항목별 총액(₩)"]
+  ];
+
+  var grouped = {};
+  var catOrder = [];
+  for (var s = 0; s < expSummary.length; s++) {
+    catOrder.push(expSummary[s]["카테고리"]);
+  }
+  for (var i = 0; i < expDetail.length; i++) {
+    var row = expDetail[i];
+    var cat = String(row["카테고리"] || "기타 지출");
+    if (!grouped[cat]) {
+      grouped[cat] = [];
+      if (catOrder.indexOf(cat) < 0) catOrder.push(cat);
+    }
+    grouped[cat].push(row);
+  }
+
+  for (var ci = 0; ci < catOrder.length; ci++) {
+    var cName = catOrder[ci];
+    var list = grouped[cName];
+    if (!list || list.length === 0) continue;
+    var startRow = aoaExp.length + 1;
+    var endRow = startRow + list.length - 1;
+    for (var j = 0; j < list.length; j++) {
+      var item = list[j];
+      aoaExp.push([
+        item["거래일시"] || "",
+        j === 0 ? cName : "",
+        item["기재내용"] || "",
+        item["메모"] || "",
+        Number(item["지출금액"] || 0),
+        j === 0 ? "=SUM(E" + startRow + ":E" + endRow + ")" : ""
+      ]);
+    }
+  }
+  if (aoaExp.length >= 4) {
+    aoaExp[1][5] = "=SUM(F4:F" + aoaExp.length + ")";
+  }
+
+  wsExp.getRange(1, 1, aoaExp.length, 6).setValues(aoaExp);
+  wsExp.getRange(1, 3).setFontWeight("bold").setFontSize(12);
+  wsExp.getRange(2, 5, 1, 2).setBackground("#FFF2CC").setFontWeight("bold").setNumberFormat("#,##0");
+  wsExp.getRange(3, 1, 1, 6).setBackground("#007C74").setFontColor("#FFFFFF").setFontWeight("bold");
+  if (aoaExp.length >= 4) {
+    wsExp.getRange(4, 5, aoaExp.length - 3, 2).setNumberFormat("#,##0");
+  }
+  wsExp.autoResizeColumns(1, 6);
+
+  // 2) 후원 목록 시트
+  var wsDonor = ss.getSheetByName(donorSheetName) || ss.insertSheet(donorSheetName);
+  wsDonor.clear();
+
+  var donors = incDetail.filter(function (r) {
+    return String(r["카테고리"] || "").indexOf("후원") >= 0;
+  });
+  var donorRows = Math.max(donors.length + 1, 4);
+  var aoaDonor = [];
+  for (var dr = 0; dr < donorRows; dr++) {
+    aoaDonor.push(["", "", "", "", "", "", "", ""]);
+  }
+  aoaDonor[0][0] = "이름(입금자)";
+  aoaDonor[0][1] = "금액";
+  aoaDonor[0][2] = "구분";
+  aoaDonor[0][3] = "거래일시";
+  aoaDonor[0][4] = "메모";
+  for (var di = 0; di < donors.length; di++) {
+    aoaDonor[di + 1][0] = donors[di]["기재내용"] || "";
+    aoaDonor[di + 1][1] = Number(donors[di]["입금액"] || 0);
+    aoaDonor[di + 1][2] = donors[di]["카테고리"] || "";
+    aoaDonor[di + 1][3] = donors[di]["거래일시"] || "";
+    aoaDonor[di + 1][4] = donors[di]["메모"] || "";
+  }
+  aoaDonor[1][6] = "총 후원 건수";
+  aoaDonor[1][7] = donors.length > 0 ? "=COUNTA(A2:A" + (donors.length + 1) + ")" : 0;
+  aoaDonor[2][6] = "총 후원금";
+  aoaDonor[2][7] = donors.length > 0 ? "=SUM(B2:B" + (donors.length + 1) + ")" : 0;
+
+  wsDonor.getRange(1, 1, donorRows, 8).setValues(aoaDonor);
+  wsDonor.getRange(1, 1, 1, 5).setBackground("#007C74").setFontColor("#FFFFFF").setFontWeight("bold");
+  wsDonor.getRange(2, 7, 2, 2).setBackground("#FCE5CD").setFontWeight("bold");
+  wsDonor.getRange(2, 2, donorRows - 1, 1).setNumberFormat("#,##0");
+  wsDonor.getRange(3, 8).setNumberFormat("#,##0");
+  wsDonor.autoResizeColumns(1, 8);
+
+  var syncMeta = saveSyncState(ss, req.workState, req.updatedBy);
+  return {
+    ok: true,
+    expenseSheetName: wsExp.getName(),
+    donorSheetName: wsDonor.getName(),
+    expenseCount: expDetail.length,
+    donorCount: donors.length,
+    syncMeta: syncMeta
+  };
+}
