@@ -58,6 +58,57 @@ export function isSheetsReady(cfg: SheetsConfig): boolean {
   return Boolean(cfg.connected && cfg.webAppUrl.trim());
 }
 
+const CONNECT_HASH_PREFIX = '#connect=';
+let pendingAutoConnectUrl: string | null = null;
+
+export function extractConnectUrlFromHash(hash: string): string | null {
+  if (!hash) return null;
+  const idx = hash.toLowerCase().indexOf(CONNECT_HASH_PREFIX);
+  if (idx !== 0) return null;
+  const raw = hash.slice(CONNECT_HASH_PREFIX.length).trim();
+  if (!raw) return null;
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw).trim();
+  } catch {
+    decoded = raw;
+  }
+  if (!decoded.startsWith('https://')) return null;
+  return decoded;
+}
+
+export function consumeAutoConnectUrlFromLocation(): string | null {
+  if (typeof window === 'undefined') return null;
+  if (pendingAutoConnectUrl) return pendingAutoConnectUrl;
+  const extracted = extractConnectUrlFromHash(window.location.hash);
+  if (extracted) {
+    pendingAutoConnectUrl = extracted;
+    try {
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}`,
+      );
+    } catch {
+      // ignore
+    }
+  }
+  return pendingAutoConnectUrl;
+}
+
+export function clearPendingAutoConnectUrl(): void {
+  pendingAutoConnectUrl = null;
+}
+
+export function buildAutoConnectLink(webAppUrl: string): string {
+  const base =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}`
+      : 'https://skkuo-ledger.vercel.app/';
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+  return `${normalizedBase}${CONNECT_HASH_PREFIX}${encodeURIComponent(webAppUrl.trim())}`;
+}
+
 interface GasBaseResponse {
   ok: boolean;
   error?: string;

@@ -37,7 +37,14 @@ import { api } from './api';
 import { useIsNarrow } from './hooks';
 import { OnboardingView } from './components/OnboardingView';
 import { SheetsSyncPanel } from './components/SheetsSyncPanel';
-import { loadSheetsConfig, type SheetsConfig } from './engine/sheetsSync';
+import {
+  clearPendingAutoConnectUrl,
+  consumeAutoConnectUrlFromLocation,
+  loadSheetsConfig,
+  saveSheetsConfig,
+  sheetsSync,
+  type SheetsConfig,
+} from './engine/sheetsSync';
 import { DuesPage } from './pages/DuesPage';
 import { LedgerPage } from './pages/LedgerPage';
 import { MusicCampPage } from './pages/MusicCampPage';
@@ -102,6 +109,57 @@ function LedgerWorkspace({
       .catch((err) => {
         showToast({ body: `서버 연결 실패: ${err.message}`, type: 'error' });
       });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const runAutoConnect = async () => {
+      const connectUrl = consumeAutoConnectUrlFromLocation();
+      if (!connectUrl) return;
+      try {
+        const res = await sheetsSync.ping({ webAppUrl: connectUrl });
+        if (cancelled) return;
+        clearPendingAutoConnectUrl();
+        const next: SheetsConfig = {
+          webAppUrl: connectUrl,
+          connected: true,
+          spreadsheetTitle: res.spreadsheetTitle,
+          sheetNames: res.sheetNames,
+        };
+        saveSheetsConfig(next);
+        setSheetsConfig(next);
+        showToast({
+          body: `'${res.spreadsheetTitle}' 구글 시트가 자동 연결되었습니다.`,
+          type: 'info',
+        });
+      } catch (err) {
+        if (cancelled) return;
+        clearPendingAutoConnectUrl();
+        const fallback: SheetsConfig = {
+          webAppUrl: connectUrl,
+          connected: false,
+          spreadsheetTitle: '',
+          sheetNames: [],
+        };
+        saveSheetsConfig(fallback);
+        setSheetsConfig(fallback);
+        showToast({
+          body: `구글 시트 자동 연결 실패: ${(err as Error).message}`,
+          type: 'error',
+        });
+      }
+    };
+
+    void runAutoConnect();
+    const onHashChange = () => {
+      void runAutoConnect();
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('hashchange', onHashChange);
+    };
   }, []);
 
   const handleModeChange = async (mode: string) => {

@@ -9,9 +9,10 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { useToast } from '@astryxdesign/core/Toast';
 import { VStack } from '@astryxdesign/core/VStack';
-import { Cloud, CloudDownload, Link2, Unlink } from 'lucide-react';
+import { Cloud, CloudDownload, Copy, Link2, Unlink } from 'lucide-react';
 import { api } from '../api';
 import {
+  buildAutoConnectLink,
   clearSheetsConfig,
   defaultSheetsConfig,
   isSheetsReady,
@@ -120,6 +121,23 @@ export function SheetsSyncPanel({
     showToast({ body: '구글 시트 연동을 해제했습니다. (로컬 전용 모드)', type: 'info' });
   };
 
+  const handleCopyAutoConnectLink = async () => {
+    if (!config.webAppUrl.trim()) return;
+    const link = buildAutoConnectLink(config.webAppUrl);
+    try {
+      await navigator.clipboard.writeText(link);
+      showToast({
+        body: '회계 전용 원클릭 접속 링크를 복사했습니다. 비공개 인수인계서에 붙여넣어 공유하세요.',
+        type: 'info',
+      });
+    } catch {
+      showToast({
+        body: '클립보드 복사에 실패했습니다. 브라우저 권한을 확인해 주세요.',
+        type: 'error',
+      });
+    }
+  };
+
   return (
     <VStack gap={2} paddingInline={2} paddingBlock={1}>
       <Collapsible
@@ -204,6 +222,15 @@ export function SheetsSyncPanel({
                 icon={<CloudDownload size={14} />}
                 isLoading={pulling}
                 onClick={handlePull}
+              />
+              <Button
+                label="회계 전용 원클릭 링크 복사"
+                variant="ghost"
+                size="sm"
+                width="100%"
+                icon={<Copy size={13} />}
+                onClick={handleCopyAutoConnectLink}
+                tooltip="이 링크를 클릭하면 별도 설정 없이 구글 시트가 자동 연결됩니다. 비공개 인수인계서에만 보관하세요."
               />
             </VStack>
           )}
