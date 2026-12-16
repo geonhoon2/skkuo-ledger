@@ -386,8 +386,49 @@ export function DuesPage({ appState, onStateChange, onReviewCountChange }: DuesP
           </Text>
         ),
       },
+      {
+        key: '_override',
+        header: '조정',
+        width: pixel(100),
+        align: 'end',
+        renderCell: (row) => {
+          const ovKey = `${roundName}::${row.이름}`;
+          const curOv = appState.work_state.dues_member_overrides?.[ovKey];
+          if (curOv) {
+            return (
+              <Button
+                label="복원"
+                variant="ghost"
+                size="sm"
+                onClick={async () => {
+                  const next = await api.setMemberOverride('dues', ovKey, null);
+                  onStateChange(next);
+                  showToast({ body: `${row.이름} 단원 수동 조정을 되돌렸습니다.`, type: 'info' });
+                }}
+              />
+            );
+          }
+          const isPaid = row.납부여부 === 'o';
+          return (
+            <Button
+              label={isPaid ? '미납' : '완납'}
+              variant={isPaid ? 'ghost' : 'secondary'}
+              size="sm"
+              onClick={async () => {
+                const nextStatus = isPaid ? 'unpaid' : 'paid';
+                const next = await api.setMemberOverride('dues', ovKey, nextStatus);
+                onStateChange(next);
+                showToast({
+                  body: `${row.이름} 단원을 ${nextStatus === 'paid' ? '수동 완납' : '미납'} 처리했습니다.`,
+                  type: 'info',
+                });
+              }}
+            />
+          );
+        },
+      },
     ],
-    [],
+    [roundName, appState.work_state.dues_member_overrides],
   );
 
   const handleManualLink = async (txId: number, member: string, amount: number) => {

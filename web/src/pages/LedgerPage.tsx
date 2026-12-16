@@ -12,6 +12,7 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { Selector } from '@astryxdesign/core/Selector';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import {
   pixel,
@@ -29,6 +30,7 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { ArrowDownLeft, ArrowUpRight, Download, HeartHandshake, ReceiptText, Scale } from 'lucide-react';
 import { api, asIsoDate, fmtKRW } from '../api';
 import { KpiCard } from '../components/KpiCard';
+import { EXPENSE_CATEGORY_OPTIONS, INCOME_CATEGORY_OPTIONS } from '../engine/ledger';
 import type {
   AppStatePayload,
   CategorySummaryRow,
@@ -123,9 +125,10 @@ function loadSavedDuesRounds(): DuesRoundSetting[] {
 
 interface LedgerPageProps {
   appState: AppStatePayload;
+  onStateChange: (next: AppStatePayload) => void;
 }
 
-export function LedgerPage({ appState }: LedgerPageProps) {
+export function LedgerPage({ appState, onStateChange }: LedgerPageProps) {
   const showToast = useToast();
   const minD = appState.bank.min_date;
   const maxD = appState.bank.max_date;
@@ -139,6 +142,7 @@ export function LedgerPage({ appState }: LedgerPageProps) {
   const [errorMsg, setErrorMsg] = useState('');
   const [data, setData] = useState<LedgerResponse | null>(null);
   const [expPage, setExpPage] = useState(1);
+  const [incPage, setIncPage] = useState(1);
 
   const updateRound = (idx: number, field: 'amount' | 'surcharge', value: number) => {
     setDuesRounds((prev) => {
@@ -202,6 +206,7 @@ export function LedgerPage({ appState }: LedgerPageProps) {
     appState.data_mode,
     appState.roster.count,
     appState.music_camp.loaded,
+    appState.work_state,
     startDate,
     endDate,
     memoPrefix,
@@ -289,21 +294,50 @@ export function LedgerPage({ appState }: LedgerPageProps) {
   });
   const pagedExp = sortedExp.slice((expPage - 1) * expPageSize, expPage * expPageSize);
 
+  const handleCategoryChange = async (kind: 'expense' | 'income', txId: number | undefined, nextCat: string) => {
+    if (!txId || !nextCat) return;
+    const next = await api.setCategoryOverride(kind, txId, nextCat);
+    onStateChange(next);
+    showToast({ body: `분류를 '${nextCat}'(으)로 변경했습니다.`, type: 'info' });
+  };
+
+  const expenseCatSelectOptions = useMemo(
+    () => EXPENSE_CATEGORY_OPTIONS.map((c) => ({ value: c, label: c })),
+    [],
+  );
+
+  const incomeCatSelectOptions = useMemo(() => {
+    const base = new Set<string>(INCOME_CATEGORY_OPTIONS);
+    for (const r of duesRounds) {
+      if (r.label) base.add(r.label);
+    }
+    return Array.from(base).map((c) => ({ value: c, label: c }));
+  }, [duesRounds]);
+
   const expColumns: TableColumn<ExpenseDetailRow & { _idx: number }>[] = useMemo(
     () => [
       {
         key: '거래일시',
         header: '거래일시',
         sortable: true,
-        width: pixel(165),
+        width: pixel(155),
         renderCell: (r) => <Text type="supporting" color="secondary" hasTabularNumbers>{r.거래일시}</Text>,
       },
       {
         key: '카테고리',
-        header: '카테고리',
+        header: '카테고리 (클릭해 수정)',
         sortable: true,
-        width: pixel(165),
-        renderCell: (r) => <Token label={r.카테고리} color="gray" size="sm" />,
+        width: pixel(205),
+        renderCell: (r) => (
+          <Selector
+            label="지출 카테고리"
+            isLabelHidden
+            size="sm"
+            value={r.카테고리}
+            options={expenseCatSelectOptions}
+            onChange={(v) => v && handleCategoryChange('expense', r.tx_id, v)}
+          />
+        ),
       },
       {
         key: '기재내용',
@@ -315,7 +349,7 @@ export function LedgerPage({ appState }: LedgerPageProps) {
         header: '지출금액',
         sortable: true,
         align: 'end',
-        width: pixel(130),
+        width: pixel(125),
         renderCell: (r) => <Text weight="semibold" hasTabularNumbers>{fmtKRW(r.지출금액)}</Text>,
       },
       {
@@ -324,7 +358,75 @@ export function LedgerPage({ appState }: LedgerPageProps) {
         renderCell: (r) => <Text type="supporting" color="secondary">{r.메모 || '-'}</Text>,
       },
     ],
-    [],
+    [expenseCatSelectOptions],
+  );
+
+  const incomeRowsWithId = useMemo(
+    () => (data?.income_detail ?? []).map((row, idx) => ({ ...row, _idx: idx })),
+    [data],
+  );
+  const { sortedData: sortedInc, sortConfig: incSortConfig } = useTableSortableState<
+    IncomeDetailRow & { _idx: number }
+  >({
+    data: incomeRowsWithId,
+    defaultSort: [],
+  });
+  const incSortPlugin = useTableSortable<IncomeDetailRow & { _idx: number }>(incSortConfig);
+  const incPageSize = 20;
+  const incPagPlugin = useTablePagination<IncomeDetailRow & { _idx: number }>({
+    page: incPage,
+    onPageChange: setIncPage,
+    totalItems: sortedInc.length,
+    pageSize: incPageSize,
+    size: 'sm',
+  });
+  const pagedInc = sortedInc.slice((incPage - 1) * incPageSize, incPage * incPageSize);
+
+  const incColumns: TableColumn<IncomeDetailRow & { _idx: number }>[] = useMemo(
+    () => [
+      {
+        key: '거래일시',
+        header: '거래일시',
+        sortable: true,
+        width: pixel(155),
+        renderCell: (r) => <Text type="supporting" color="secondary" hasTabularNumbers>{r.거래일시}</Text>,
+      },
+      {
+        key: '카테고리',
+        header: '카테고리 (클릭해 수정)',
+        sortable: true,
+        width: pixel(205),
+        renderCell: (r) => (
+          <Selector
+            label="수입 카테고리"
+            isLabelHidden
+            size="sm"
+            value={r.카테고리}
+            options={incomeCatSelectOptions}
+            onChange={(v) => v && handleCategoryChange('income', r.tx_id, v)}
+          />
+        ),
+      },
+      {
+        key: '기재내용',
+        header: '입금자·기재내용',
+        renderCell: (r) => <Text weight="medium">{r.기재내용}</Text>,
+      },
+      {
+        key: '입금액',
+        header: '입금액',
+        sortable: true,
+        align: 'end',
+        width: pixel(125),
+        renderCell: (r) => <Text weight="semibold" color="accent" hasTabularNumbers>{fmtKRW(r.입금액)}</Text>,
+      },
+      {
+        key: '메모',
+        header: '메모',
+        renderCell: (r) => <Text type="supporting" color="secondary">{r.메모 || '-'}</Text>,
+      },
+    ],
+    [incomeCatSelectOptions],
   );
 
   const t = data?.totals;
@@ -507,7 +609,7 @@ export function LedgerPage({ appState }: LedgerPageProps) {
             trigger={
               <HStack gap={2} align="center">
                 <ReceiptText size={17} />
-                <Heading level={4}>지출 상세 내역 전체 보기</Heading>
+                <Heading level={4}>지출 상세 내역 전체 보기 (카테고리 클릭 수정)</Heading>
                 <Badge label={`${data.expense_detail.length}건`} variant="neutral" />
               </HStack>
             }
@@ -522,6 +624,34 @@ export function LedgerPage({ appState }: LedgerPageProps) {
                 hasHover
                 plugins={{ sort: expSortPlugin, pagination: expPagPlugin }}
                 emptyState={<EmptyState title="지출 내역이 없습니다" isCompact />}
+              />
+            </VStack>
+          </Collapsible>
+        </Card>
+      )}
+
+      {data && (
+        <Card padding={4} elevation="low">
+          <Collapsible
+            defaultIsOpen={false}
+            trigger={
+              <HStack gap={2} align="center">
+                <ArrowDownLeft size={17} />
+                <Heading level={4}>수입 상세 내역 전체 보기 (카테고리 클릭 수정)</Heading>
+                <Badge label={`${data.income_detail.length}건`} variant="success" />
+              </HStack>
+            }
+          >
+            <VStack gap={3} paddingBlockStart={3}>
+              <Divider />
+              <Table<IncomeDetailRow & { _idx: number }>
+                data={pagedInc}
+                columns={incColumns}
+                idKey="_idx"
+                density="compact"
+                hasHover
+                plugins={{ sort: incSortPlugin, pagination: incPagPlugin }}
+                emptyState={<EmptyState title="수입 내역이 없습니다" isCompact />}
               />
             </VStack>
           </Collapsible>

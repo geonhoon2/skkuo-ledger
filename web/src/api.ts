@@ -311,6 +311,14 @@ async function buildStatePayload(): Promise<AppStatePayload> {
       ignored_tx_ids: [...metaState.ignored_tx_ids].sort((a, b) => a - b),
       mc_manual_links: serializeLinks(metaState.mc_manual_links),
       mc_ignored_tx_ids: [...metaState.mc_ignored_tx_ids].sort((a, b) => a - b),
+      dues_member_overrides: { ...metaState.dues_member_overrides },
+      mc_member_overrides: { ...metaState.mc_member_overrides },
+      expense_cat_overrides: Object.fromEntries(
+        Object.entries(metaState.expense_cat_overrides).map(([k, v]) => [String(k), v]),
+      ),
+      income_cat_overrides: Object.fromEntries(
+        Object.entries(metaState.income_cat_overrides).map(([k, v]) => [String(k), v]),
+      ),
     },
   };
 }
@@ -492,6 +500,42 @@ export const api = {
     metaState.ignored_tx_ids = [];
     metaState.mc_manual_links = {};
     metaState.mc_ignored_tx_ids = [];
+    metaState.dues_member_overrides = {};
+    metaState.mc_member_overrides = {};
+    metaState.expense_cat_overrides = {};
+    metaState.income_cat_overrides = {};
+    savePersistedMeta(metaState);
+    return buildStatePayload();
+  },
+
+  setMemberOverride: async (
+    scope: 'dues' | 'mc',
+    key: string,
+    status: 'paid' | 'unpaid' | null,
+  ): Promise<AppStatePayload> => {
+    await ensureInitialized();
+    const target = scope === 'dues' ? metaState.dues_member_overrides : metaState.mc_member_overrides;
+    if (status === null) {
+      delete target[key];
+    } else {
+      target[key] = status;
+    }
+    savePersistedMeta(metaState);
+    return buildStatePayload();
+  },
+
+  setCategoryOverride: async (
+    kind: 'expense' | 'income',
+    tx_id: number,
+    category: string | null,
+  ): Promise<AppStatePayload> => {
+    await ensureInitialized();
+    const target = kind === 'expense' ? metaState.expense_cat_overrides : metaState.income_cat_overrides;
+    if (!category) {
+      delete target[tx_id];
+    } else {
+      target[tx_id] = category;
+    }
     savePersistedMeta(metaState);
     return buildStatePayload();
   },
@@ -527,6 +571,14 @@ export const api = {
     const startDate = payload.start_date || bankParsed.meta.min_date;
     const endDate = payload.end_date || bankParsed.meta.max_date;
 
+    const roundPrefix = `${payload.round_name}::`;
+    const roundOverrides: Record<string, 'paid' | 'unpaid'> = {};
+    for (const [k, v] of Object.entries(metaState.dues_member_overrides)) {
+      if (k.startsWith(roundPrefix)) {
+        roundOverrides[k.slice(roundPrefix.length)] = v;
+      }
+    }
+
     const clusters = detectDepositClusters(bankParsed.txs, payload.target_amount, payload.surcharge_amount);
     const res = reconcilePayments(bankParsed.txs, roster, {
       round_name: payload.round_name,
@@ -539,6 +591,7 @@ export const api = {
       auto_hide_non_roster_excluded: payload.auto_hide_non_roster_excluded,
       manual_links: metaState.manual_links,
       ignored_tx_ids: new Set(metaState.ignored_tx_ids),
+      member_overrides: roundOverrides,
     });
 
     return {
@@ -588,6 +641,8 @@ export const api = {
       res.member_status,
       res.matched_tx as never[],
       res.review_tx,
+      payload.target_amount,
+      payload.surcharge_amount,
     );
     triggerXlsxDownload(bytes, `${payload.round_name}_정산결과.xlsx`);
   },
@@ -628,6 +683,7 @@ export const api = {
       undefined,
       metaState.mc_manual_links,
       new Set(metaState.mc_ignored_tx_ids),
+      metaState.mc_member_overrides,
     );
 
     return {
@@ -677,7 +733,13 @@ export const api = {
     const startDate = payload.start_date || bankParsed.meta.min_date;
     const endDate = payload.end_date || bankParsed.meta.max_date;
 
-    const exp = buildExpenseLedger(bankParsed.txs, startDate, endDate, payload.memo_prefix);
+    const exp = buildExpenseLedger(
+      bankParsed.txs,
+      startDate,
+      endDate,
+      payload.memo_prefix,
+      metaState.expense_cat_overrides,
+    );
     const inc = buildIncomeSummary(
       bankParsed.txs,
       startDate,
@@ -685,6 +747,7 @@ export const api = {
       roster.length > 0 ? roster : null,
       mcAmountsCache.length > 0 ? mcAmountsCache : null,
       payload.dues_rounds ?? null,
+      metaState.income_cat_overrides,
     );
 
     const totInc = inc.summary.reduce((s, r) => s + r.합계금액, 0);

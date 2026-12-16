@@ -20,6 +20,10 @@ export interface PersistedMetaState {
   ignored_tx_ids: number[];
   mc_manual_links: Record<number, ManualLinkEntry>;
   mc_ignored_tx_ids: number[];
+  dues_member_overrides: Record<string, 'paid' | 'unpaid'>;
+  mc_member_overrides: Record<string, 'paid' | 'unpaid'>;
+  expense_cat_overrides: Record<number, string>;
+  income_cat_overrides: Record<number, string>;
 }
 
 const DB_NAME = 'skkuo_ledger_local_db';
@@ -39,6 +43,10 @@ export function defaultPersistedMeta(): PersistedMetaState {
     ignored_tx_ids: [],
     mc_manual_links: {},
     mc_ignored_tx_ids: [],
+    dues_member_overrides: {},
+    mc_member_overrides: {},
+    expense_cat_overrides: {},
+    income_cat_overrides: {},
   };
 }
 

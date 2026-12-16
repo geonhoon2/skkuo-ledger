@@ -28,6 +28,7 @@ export interface MatchConfig {
   auto_hide_non_roster_excluded?: boolean;
   manual_links?: Record<number, ManualLinkEntry>;
   ignored_tx_ids?: Set<number>;
+  member_overrides?: Record<string, 'paid' | 'unpaid'>;
 }
 
 export interface MatchedTxRow extends Record<string, unknown> {
@@ -431,6 +432,29 @@ export function reconcilePayments(bankTxs: BankTx[], roster: string[], config: M
     }
   }
 
+  // 3단계: 단원별 수동 완납/미납 오버라이드 적용
+  const overrides = config.member_overrides ?? {};
+  for (const [member, status] of Object.entries(overrides)) {
+    const rec = memberRecords.get(member);
+    if (!rec) continue;
+    if (status === 'paid' && rec.납부여부 === 'x') {
+      rec.납부여부 = 'o';
+      rec.구분 = '수동완납';
+      rec.납부금액 = config.target_amount;
+      rec.매칭방식 = '수동조정';
+      rec.비고 = '직접 완납 처리';
+    } else if (status === 'unpaid' && rec.납부여부 === 'o') {
+      rec.납부여부 = 'x';
+      rec.구분 = '미납(수동조정)';
+      rec.납부금액 = 0;
+      rec.입금일시 = '';
+      rec['입금자명(원본)'] = '';
+      rec.기재내용 = '';
+      rec.매칭방식 = '수동조정';
+      rec.비고 = '직접 미납 처리';
+    }
+  }
+
   const memberStatus = Array.from(memberRecords.values());
   const unpaidMembers = memberStatus.filter((r) => r.납부여부 === 'x').map((r) => r.이름);
   const paidRows = memberStatus.filter((r) => r.납부여부 === 'o');
@@ -466,6 +490,7 @@ export function reconcilePersonalizedPayments(
   excludeKeywords: readonly string[] = ['후원', '지각비', '굿즈', '반환', '이자'],
   manualLinks: Record<number, ManualLinkEntry> = {},
   ignoredTxIds: Set<number> = new Set<number>(),
+  memberOverrides: Record<string, 'paid' | 'unpaid'> = {},
 ): MatchResult {
   const roster = Object.keys(memberTargets);
   const startMs = dateStrToStartMs(startDate);
@@ -622,6 +647,31 @@ export function reconcilePersonalizedPayments(
         격리사유: `소액 차액 입금 (청구 ${fmtComma(target)}원 대비 ${fmtSignedComma(amt - target)}원)`,
       });
       usedTxIds.add(row.tx_id);
+    }
+  }
+
+  // 4단계: 단원별 수동 완납/미납 오버라이드 적용
+  for (const [member, status] of Object.entries(memberOverrides)) {
+    const rec = memberRecords.get(member);
+    if (!rec) continue;
+    const target = Number(rec.청구금액 ?? 0);
+    if (status === 'paid' && rec.납부여부 === 'x') {
+      rec.납부여부 = 'o';
+      rec.구분 = '수동완납';
+      rec.납부금액 = target;
+      rec.차액 = 0;
+      rec.매칭방식 = '수동조정';
+      rec.비고 = '직접 완납 처리';
+    } else if (status === 'unpaid' && rec.납부여부 === 'o') {
+      rec.납부여부 = 'x';
+      rec.구분 = '미납(수동조정)';
+      rec.납부금액 = 0;
+      rec.차액 = -target;
+      rec.입금일시 = '';
+      rec['입금자명(원본)'] = '';
+      rec.기재내용 = '';
+      rec.매칭방식 = '수동조정';
+      rec.비고 = '직접 미납 처리';
     }
   }
 

@@ -185,7 +185,11 @@ function LedgerWorkspace({
     Object.keys(appState.work_state.manual_links).length +
     appState.work_state.ignored_tx_ids.length +
     Object.keys(appState.work_state.mc_manual_links).length +
-    appState.work_state.mc_ignored_tx_ids.length;
+    appState.work_state.mc_ignored_tx_ids.length +
+    Object.keys(appState.work_state.dues_member_overrides ?? {}).length +
+    Object.keys(appState.work_state.mc_member_overrides ?? {}).length +
+    Object.keys(appState.work_state.expense_cat_overrides ?? {}).length +
+    Object.keys(appState.work_state.income_cat_overrides ?? {}).length;
 
   const sideNav = (
     <SideNav
@@ -571,7 +575,9 @@ function LedgerWorkspace({
               {activeTab === 'music_camp' && (
                 <MusicCampPage appState={appState} onStateChange={setAppState} />
               )}
-              {activeTab === 'ledger' && <LedgerPage appState={appState} />}
+              {activeTab === 'ledger' && (
+                <LedgerPage appState={appState} onStateChange={setAppState} />
+              )}
               {activeTab === 'search' && <SearchPage appState={appState} />}
             </>
           )}

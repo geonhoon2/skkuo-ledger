@@ -34,6 +34,10 @@ export interface WorkState {
   ignored_tx_ids: number[];
   mc_manual_links: Record<string, { member: string; amount: number | null }>;
   mc_ignored_tx_ids: number[];
+  dues_member_overrides?: Record<string, 'paid' | 'unpaid'>;
+  mc_member_overrides?: Record<string, 'paid' | 'unpaid'>;
+  expense_cat_overrides?: Record<string, string>;
+  income_cat_overrides?: Record<string, string>;
 }
 
 export interface AppStatePayload {
@@ -122,6 +126,7 @@ export interface CategorySummaryRow extends Record<string, unknown> {
 }
 
 export interface ExpenseDetailRow extends Record<string, unknown> {
+  tx_id?: number;
   거래일시: string;
   카테고리: string;
   기재내용: string;
@@ -131,6 +136,7 @@ export interface ExpenseDetailRow extends Record<string, unknown> {
 }
 
 export interface IncomeDetailRow extends Record<string, unknown> {
+  tx_id?: number;
   거래일시: string;
   카테고리: string;
   기재내용: string;

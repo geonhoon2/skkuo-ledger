@@ -36,6 +36,27 @@ export const INCOME_RULES: Array<[string, string[]]> = [
   ['예금 이자', ['이자']],
 ];
 
+export const EXPENSE_CATEGORY_OPTIONS: string[] = [
+  ...EXPENSE_RULES.map(([cat]) => cat),
+  '기타 지출',
+];
+
+export const INCOME_CATEGORY_OPTIONS: string[] = [
+  '1차 연주회비',
+  '2차 연주회비',
+  '3차 연주회비',
+  '연주회비/정기회비',
+  '뮤캠/음캠 정산',
+  '후원금',
+  '후원금 (미표기 추정)',
+  '학교 지원금',
+  '티켓/아트센터 정산',
+  '굿즈 판매',
+  '지각비/활동비',
+  '예금 이자',
+  '뒤풀이/기타 입금',
+];
+
 export function classifyExpense(depositor: string, memo: string, txType = ''): string {
   const text = `${memo} ${depositor} ${txType}`;
   for (const [category, keywords] of EXPENSE_RULES) {
@@ -130,6 +151,7 @@ export function buildExpenseLedger(
   startDate = '',
   endDate = '',
   memoPrefix = '',
+  categoryOverrides?: Record<number, string> | null,
 ): { detail: ExpenseDetailRow[]; summary: CategorySummaryRow[] } {
   const startMs = startDate ? dateStrToStartMs(startDate) : 0;
   const endMs = endDate ? dateStrToEndMs(endDate) : Number.MAX_SAFE_INTEGER;
@@ -148,8 +170,9 @@ export function buildExpenseLedger(
   }
 
   const detail: ExpenseDetailRow[] = filtered.map((tx) => ({
+    tx_id: tx.tx_id,
     거래일시: tx.date_str,
-    카테고리: classifyExpense(tx.depositor, tx.memo, tx.type),
+    카테고리: categoryOverrides?.[tx.tx_id] || classifyExpense(tx.depositor, tx.memo, tx.type),
     기재내용: tx.depositor,
     메모: tx.memo,
     적요: tx.type,
@@ -184,6 +207,7 @@ export function buildIncomeSummary(
   roster?: string[] | null,
   musicCampAmounts?: number[] | null,
   duesRounds?: DuesRoundRule[] | null,
+  categoryOverrides?: Record<number, string> | null,
 ): { detail: IncomeDetailRow[]; summary: CategorySummaryRow[] } {
   const startMs = startDate ? dateStrToStartMs(startDate) : 0;
   const endMs = endDate ? dateStrToEndMs(endDate) : Number.MAX_SAFE_INTEGER;
@@ -204,8 +228,11 @@ export function buildIncomeSummary(
   const duesMap = buildDuesAmountMap(duesRounds);
 
   const detail: IncomeDetailRow[] = filtered.map((tx) => ({
+    tx_id: tx.tx_id,
     거래일시: tx.date_str,
-    카테고리: classifyIncome(tx.depositor, tx.memo, tx.deposit, rosterSet, mcSet, duesMap),
+    카테고리:
+      categoryOverrides?.[tx.tx_id] ||
+      classifyIncome(tx.depositor, tx.memo, tx.deposit, rosterSet, mcSet, duesMap),
     기재내용: tx.depositor,
     메모: tx.memo,
     입금액: tx.deposit,
@@ -244,17 +271,17 @@ function applyColumnWidthsAndFormats(
   const colCount = aoa.reduce((m, row) => Math.max(m, row.length), 0);
   const widths: XLSX.ColInfo[] = [];
   for (let c = 0; c < colCount; c++) {
-    let maxLen = 8;
+    let maxLen = 6;
     for (let r = 0; r < aoa.length; r++) {
       const v = aoa[r]?.[c];
-      const text = v && typeof v === 'object' && 'f' in (v as object) ? '0,000,000' : String(v ?? '');
+      const text = v && typeof v === 'object' && 'f' in (v as object) ? '00,000,000' : String(v ?? '');
       maxLen = Math.max(maxLen, text.length);
     }
-    widths.push({ wch: Math.min(Math.max(Math.round(maxLen * 1.45) + 4, 10), 42) });
+    widths.push({ wch: Math.min(Math.max(Math.round(maxLen * 1.45) + 3, 9), 42) });
   }
   ws['!cols'] = widths;
 
-  for (let r = 1; r < aoa.length; r++) {
+  for (let r = 0; r < aoa.length; r++) {
     for (const c of amountCols0) {
       const addr = XLSX.utils.encode_cell({ r, c });
       const cell = ws[addr];
@@ -271,16 +298,100 @@ function aoaToSheetWithFormulas(aoa: unknown[][], amountCols0: number[]): XLSX.W
   return ws;
 }
 
+/**
+ * SKKUO 정통 회계 양식과 동일한 구조의 연주회비/뮤캠 정산 엑셀 생성:
+ * - (균등 연주회비일 때) 시트 1: 기존 SKKUO 2단 명단(A:B, C:D o/x) + F열 마지막 체크(미납자) + H~J열 우측 요약 박스
+ * - 시트 2: 단원별 상세현황 (COUNTIF / SUM 수식 포함)
+ * - 시트 3: 매칭된 입금내역 (SUM 수식 포함)
+ * - 시트 4: 확인필요 예외함
+ */
 export function exportReconciliationExcel(
   roundName: string,
   memberStatus: MemberStatusRow[],
   matchedTx: MatchedTxRow[],
   reviewTx: ReviewTxRow[],
+  targetAmount = 0,
+  surchargeAmount = 0,
 ): Uint8Array {
   const wb = XLSX.utils.book_new();
-
-  // Sheet 1: 단원별 납부현황
   const isPersonalized = memberStatus.length > 0 && memberStatus[0].청구금액 !== undefined;
+  const safeRound = roundName.slice(0, 25).replace(/[\\/?*[\]:]/g, '_');
+
+  // (균등 연주회비) Sheet 1: SKKUO 정통 2단 양식 (40th_autumn_concert.xlsx 동일 레이아웃)
+  if (!isPersonalized && memberStatus.length > 0) {
+    const amtLabel = targetAmount > 0 ? `${roundName}(${targetAmount.toLocaleString('ko-KR')})` : roundName;
+    const half = Math.ceil(memberStatus.length / 2);
+    const leftList = memberStatus.slice(0, half);
+    const rightList = memberStatus.slice(half);
+    const unpaidList = memberStatus.filter((r) => r.납부여부 === 'x').map((r) => r.이름);
+    const paidRows = memberStatus.filter((r) => r.납부여부 === 'o');
+    const lateCount = paidRows.filter((r) => r.구분.includes('할증')).length;
+    const totalCollected = paidRows.reduce((s, r) => s + Number(r.납부금액 ?? 0), 0);
+    const surchargeCollected = lateCount * surchargeAmount;
+    const baseCollected = totalCollected - surchargeCollected;
+
+    const totalRows = Math.max(half + 1, unpaidList.length + 2, 7);
+    const aoa2Col: unknown[][] = Array.from({ length: totalRows }, () => new Array(10).fill(''));
+
+    // 1행 헤더 (A:B, C:D)
+    aoa2Col[0][0] = '이름';
+    aoa2Col[0][1] = amtLabel;
+    aoa2Col[0][2] = '이름';
+    aoa2Col[0][3] = amtLabel;
+
+    // 2단 명단 채우기 (o / x)
+    for (let i = 0; i < half; i++) {
+      const L = leftList[i];
+      if (L) {
+        aoa2Col[i + 1][0] = L.이름;
+        aoa2Col[i + 1][1] = L.납부여부;
+      }
+      const R = rightList[i];
+      if (R) {
+        aoa2Col[i + 1][2] = R.이름;
+        aoa2Col[i + 1][3] = R.납부여부;
+      }
+    }
+
+    // F열: 마지막 체크 (미납자 명단)
+    aoa2Col[1][5] = '마지막 체크(미납)';
+    if (unpaidList.length === 0) {
+      aoa2Col[2][5] = '전원 완납';
+    } else {
+      unpaidList.forEach((nm, idx) => {
+        aoa2Col[idx + 2][5] = nm;
+      });
+    }
+
+    // H~J열: 우측 요약 박스 (기존 40회 양식과 동일한 위치/수식)
+    const lastMemberRow = half + 1;
+    aoa2Col[1][7] = roundName;
+    aoa2Col[1][8] = '할증(10%)';
+    aoa2Col[1][9] = '총 수납액';
+
+    // 3행: 완납 인원 (살아있는 COUNTIF 수식) / 할증 인원
+    aoa2Col[2][7] = {
+      t: 'n',
+      f: `COUNTIF(B2:B${lastMemberRow},"o")+COUNTIF(D2:D${lastMemberRow},"o")`,
+    };
+    aoa2Col[2][8] = lateCount;
+    aoa2Col[2][9] = '명';
+
+    // 4행: 단가 (기준액 / 할증액)
+    aoa2Col[3][7] = targetAmount;
+    aoa2Col[3][8] = surchargeAmount;
+    aoa2Col[3][9] = '원(단가)';
+
+    // 5행: 합계 (정상 + 할증 = 총 수납액 SUM 수식)
+    aoa2Col[4][7] = baseCollected;
+    aoa2Col[4][8] = surchargeCollected;
+    aoa2Col[4][9] = { t: 'n', f: 'SUM(H5:I5)' };
+
+    const ws2Col = aoaToSheetWithFormulas(aoa2Col, [7, 8, 9]);
+    XLSX.utils.book_append_sheet(wb, ws2Col, safeRound);
+  }
+
+  // Sheet 2 (또는 뮤캠 시트 1): 단원별 상세현황
   const cols1 = isPersonalized
     ? ['이름', '청구금액', '납부여부', '구분', '납부금액', '차액', '입금일시', '입금자명(원본)', '매칭방식', '비고']
     : ['이름', '납부여부', '구분', '납부금액', '입금일시', '입금자명(원본)', '매칭방식', '비고'];
@@ -294,7 +405,7 @@ export function exportReconciliationExcel(
       }),
     );
   }
-  const lastDataRow1 = aoa1.length; // 1-based Excel row index
+  const lastDataRow1 = aoa1.length;
   const statusCol0 = cols1.indexOf('납부여부');
   const amtCol0 = cols1.indexOf('납부금액');
   const totalRow1: unknown[] = new Array(cols1.length).fill('');
@@ -313,10 +424,9 @@ export function exportReconciliationExcel(
     ? [cols1.indexOf('청구금액'), amtCol0, cols1.indexOf('차액')]
     : [amtCol0];
   const ws1 = aoaToSheetWithFormulas(aoa1, amountCols1);
-  const safeSheet1 = `${roundName.slice(0, 25)}_납부현황`.replace(/[\\/?*[\]:]/g, '_');
-  XLSX.utils.book_append_sheet(wb, ws1, safeSheet1);
+  XLSX.utils.book_append_sheet(wb, ws1, isPersonalized ? `${safeRound}_납부현황` : '단원별_상세현황');
 
-  // Sheet 2: 매칭된 입금내역
+  // 매칭된 입금내역
   if (matchedTx.length > 0) {
     const cols2 = ['tx_id', '거래일시', '단원명', '기재내용', '입금액', '메모', '구분', '매칭방식'];
     const aoa2: unknown[][] = [cols2];
@@ -334,7 +444,7 @@ export function exportReconciliationExcel(
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['매칭된 입금내역이 없습니다.']]), '매칭된_입금내역');
   }
 
-  // Sheet 3: 확인필요 예외함
+  // 확인필요 예외함
   if (reviewTx.length > 0) {
     const cols3 = ['tx_id', '우선순위', '거래일시', '기재내용', '입금액', '메모', '추정단원', '격리사유'];
     const aoa3: unknown[][] = [cols3];
@@ -353,6 +463,14 @@ export function exportReconciliationExcel(
   return new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }));
 }
 
+/**
+ * SKKUO 정통 결산 양식(40th_autumn_concert.xlsx) 기반 전체 결산 엑셀 생성:
+ * - 시트 1: 지출 내역 (카테고리별 그룹화 + F열 항목별 총액 =SUM(E{start}:E{end}) + 2행 총 지출 =SUM(F4:F{end}))
+ * - 시트 2: 후원 목록 (이름 | 금액 + 우측 총 후원금 =SUM(B2:B{end}) 요약 박스)
+ * - 시트 3: 지출_카테고리요약
+ * - 시트 4: 수입_카테고리요약
+ * - 시트 5: 수입_상세내역
+ */
 export function exportSettlementExcel(
   expenseDetail: ExpenseDetailRow[],
   expenseSummary: CategorySummaryRow[],
@@ -361,7 +479,74 @@ export function exportSettlementExcel(
 ): Uint8Array {
   const wb = XLSX.utils.book_new();
 
-  // 1) 지출_카테고리요약
+  // 1) 지출 내역 (기존 SKKUO 양식: 카테고리별 그룹화 + F열 소계 SUM + 2행 총 지출 SUM)
+  const aoaExpForm: unknown[][] = [
+    ['', '', 'SKKUO 연주회 지출 내역', '', '', ''],
+    ['', '', '', '', '총 지출', ''],
+    ['거래일시', '항목(카테고리)', '거래처·기재내용', '메모', '상세금액(₩)', '항목별 총액(₩)'],
+  ];
+
+  // 카테고리 요약 순서(합계금액 큰 순)대로 그룹화
+  const catOrder = expenseSummary.map((s) => s.카테고리);
+  const groupedExp = new Map<string, ExpenseDetailRow[]>();
+  for (const row of expenseDetail) {
+    const list = groupedExp.get(row.카테고리) ?? [];
+    list.push(row);
+    groupedExp.set(row.카테고리, list);
+  }
+  const orderedCats = [
+    ...catOrder.filter((c) => groupedExp.has(c)),
+    ...Array.from(groupedExp.keys()).filter((c) => !catOrder.includes(c)),
+  ];
+
+  for (const cat of orderedCats) {
+    const items = groupedExp.get(cat) ?? [];
+    if (items.length === 0) continue;
+    const startRow1Based = aoaExpForm.length + 1;
+    const endRow1Based = startRow1Based + items.length - 1;
+    items.forEach((item, idx) => {
+      aoaExpForm.push([
+        item.거래일시,
+        idx === 0 ? cat : '',
+        item.기재내용,
+        item.메모,
+        item.지출금액,
+        idx === 0 ? { t: 'n', f: `SUM(E${startRow1Based}:E${endRow1Based})` } : '',
+      ]);
+    });
+  }
+
+  const lastExpRow = aoaExpForm.length;
+  if (lastExpRow >= 4) {
+    aoaExpForm[1][5] = { t: 'n', f: `SUM(F4:F${lastExpRow})` };
+  } else {
+    aoaExpForm[1][5] = 0;
+  }
+  XLSX.utils.book_append_sheet(wb, aoaToSheetWithFormulas(aoaExpForm, [4, 5]), '지출 내역');
+
+  // 2) 후원 목록 (기존 SKKUO 양식: 이름 | 금액 + 우측 총 후원금 SUM 박스)
+  const donors = incomeDetail.filter((r) => r.카테고리.includes('후원'));
+  const donorRowsCount = Math.max(donors.length + 1, 5);
+  const aoaDonors: unknown[][] = Array.from({ length: donorRowsCount }, () => new Array(8).fill(''));
+  aoaDonors[0][0] = '이름(입금자)';
+  aoaDonors[0][1] = '금액';
+  aoaDonors[0][2] = '구분';
+  aoaDonors[0][3] = '거래일시';
+  aoaDonors[0][4] = '메모';
+  donors.forEach((d, idx) => {
+    aoaDonors[idx + 1][0] = d.기재내용;
+    aoaDonors[idx + 1][1] = d.입금액;
+    aoaDonors[idx + 1][2] = d.카테고리;
+    aoaDonors[idx + 1][3] = d.거래일시;
+    aoaDonors[idx + 1][4] = d.메모;
+  });
+  aoaDonors[1][6] = '총 후원 건수';
+  aoaDonors[1][7] = donors.length > 0 ? { t: 'n', f: `COUNTA(A2:A${donors.length + 1})` } : 0;
+  aoaDonors[2][6] = '총 후원금';
+  aoaDonors[2][7] = donors.length > 0 ? { t: 'n', f: `SUM(B2:B${donors.length + 1})` } : 0;
+  XLSX.utils.book_append_sheet(wb, aoaToSheetWithFormulas(aoaDonors, [1, 7]), '후원 목록');
+
+  // 3) 지출_카테고리요약
   const expSumCols = ['카테고리', '건수', '합계금액', '비중(%)'];
   const aoaExpSum: unknown[][] = [expSumCols];
   for (const r of expenseSummary) {
@@ -373,19 +558,7 @@ export function exportSettlementExcel(
   }
   XLSX.utils.book_append_sheet(wb, aoaToSheetWithFormulas(aoaExpSum, [1, 2]), '지출_카테고리요약');
 
-  // 2) 지출_상세내역
-  const expDetCols = ['거래일시', '카테고리', '기재내용', '메모', '적요', '지출금액'];
-  const aoaExpDet: unknown[][] = [expDetCols];
-  for (const r of expenseDetail) {
-    aoaExpDet.push([r.거래일시, r.카테고리, r.기재내용, r.메모, r.적요, r.지출금액]);
-  }
-  if (expenseDetail.length > 0) {
-    const endR = aoaExpDet.length;
-    aoaExpDet.push(['합계', '', '', '', '', { t: 'n', f: `SUM(F2:F${endR})` }]);
-  }
-  XLSX.utils.book_append_sheet(wb, aoaToSheetWithFormulas(aoaExpDet, [5]), '지출_상세내역');
-
-  // 3) 수입_카테고리요약
+  // 4) 수입_카테고리요약
   const incSumCols = ['카테고리', '건수', '합계금액', '비중(%)'];
   const aoaIncSum: unknown[][] = [incSumCols];
   for (const r of incomeSummary) {
@@ -397,7 +570,7 @@ export function exportSettlementExcel(
   }
   XLSX.utils.book_append_sheet(wb, aoaToSheetWithFormulas(aoaIncSum, [1, 2]), '수입_카테고리요약');
 
-  // 4) 수입_상세내역
+  // 5) 수입_상세내역
   const incDetCols = ['거래일시', '카테고리', '기재내용', '메모', '입금액'];
   const aoaIncDet: unknown[][] = [incDetCols];
   for (const r of incomeDetail) {

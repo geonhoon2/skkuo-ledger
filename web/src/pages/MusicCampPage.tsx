@@ -336,8 +336,48 @@ export function MusicCampPage({ appState, onStateChange }: MusicCampPageProps) {
         header: '기재내용',
         renderCell: (row) => <Text type="supporting">{String(row['입금자명(원본)'] || row.기재내용 || '-')}</Text>,
       },
+      {
+        key: '_override',
+        header: '조정',
+        width: pixel(100),
+        align: 'end',
+        renderCell: (row) => {
+          const curOv = appState.work_state.mc_member_overrides?.[row.이름];
+          if (curOv) {
+            return (
+              <Button
+                label="복원"
+                variant="ghost"
+                size="sm"
+                onClick={async () => {
+                  const next = await api.setMemberOverride('mc', row.이름, null);
+                  onStateChange(next);
+                  showToast({ body: `${row.이름} 단원 수동 조정을 되돌렸습니다.`, type: 'info' });
+                }}
+              />
+            );
+          }
+          const isPaid = row.납부여부 === 'o';
+          return (
+            <Button
+              label={isPaid ? '미납' : '완납'}
+              variant={isPaid ? 'ghost' : 'secondary'}
+              size="sm"
+              onClick={async () => {
+                const nextStatus = isPaid ? 'unpaid' : 'paid';
+                const next = await api.setMemberOverride('mc', row.이름, nextStatus);
+                onStateChange(next);
+                showToast({
+                  body: `${row.이름} 단원을 ${nextStatus === 'paid' ? '수동 완납' : '미납'} 처리했습니다.`,
+                  type: 'info',
+                });
+              }}
+            />
+          );
+        },
+      },
     ],
-    [],
+    [appState.work_state.mc_member_overrides],
   );
 
   if (!appState.music_camp.loaded) {
