@@ -50,6 +50,7 @@ import {
   clearSheetsConfig,
   consumeAutoConnectUrlFromLocation,
   defaultSheetsConfig,
+  isSheetsReady,
   loadSheetsConfig,
   saveSheetsConfig,
   sheetsSync,
@@ -258,15 +259,31 @@ function LedgerWorkspace({
   };
 
   const handleResetWork = async () => {
-    const ok = window.confirm(
+    const sheetsConnected = appState?.data_mode === 'real' && isSheetsReady(sheetsConfig);
+    const message =
       appState?.data_mode === 'sample'
         ? '샘플 체험 모드의 수동 작업 기록을 초기화할까요?'
-        : '수동 완납 반영, 회비 제외, 카테고리 수정 및 차수별 명단 고정 기록을 모두 초기화할까요?',
-    );
+        : sheetsConnected
+          ? '⚠️ 잠깐! 지난 연주회 구글 시트를 [파일 → 사본 만들기]로 먼저 백업하셨나요?\n\n확인을 누르면:\n• 이 PC의 수동 완납·제외·카테고리 수정·명단 고정 기록이 초기화됩니다.\n• 연결된 구글 시트의 공유 동기화 기록(_SKKUO_SYNC)도 함께 비워집니다.\n(구글 시트 연결과 정산 결과 탭은 그대로 유지됩니다.)'
+          : '⚠️ 새 연주회를 시작하기 전에 지난 연주회 정산 파일(엑셀·구글 시트 사본)을 백업하셨나요?\n\n수동 완납 반영, 회비 제외, 카테고리 수정 및 차수별 명단 고정 기록을 모두 초기화할까요?';
+    const ok = window.confirm(message);
     if (!ok) return;
+
     const next = await api.resetWork();
     setAppState(next);
-    toast.info('수동 완납 반영 및 회비 제외 기록을 초기화했습니다.');
+
+    if (sheetsConnected) {
+      try {
+        await sheetsSync.resetSyncState(sheetsConfig);
+        toast.success('로컬 수동 기록과 구글 시트 동기화 기록(_SKKUO_SYNC)을 모두 초기화했습니다.');
+      } catch {
+        toast.warning(
+          '로컬 기록은 초기화되었으나, 구글 시트 동기화 초기화에 실패했습니다. (Apps Script를 최신 버전으로 배포하면 자동 지원됩니다)',
+        );
+      }
+    } else {
+      toast.info('수동 완납 반영 및 회비 제외 기록을 초기화했습니다.');
+    }
   };
 
   const handleWipeAll = async () => {
@@ -376,7 +393,7 @@ function LedgerWorkspace({
                     size="sm"
                     width="100%"
                     icon={<RotateCcw size={13} />}
-                    isDisabled={manualTotal === 0}
+                    isDisabled={manualTotal === 0 && !(appState.data_mode === 'real' && isSheetsReady(sheetsConfig))}
                     onClick={handleResetWork}
                   />
                 </VStack>

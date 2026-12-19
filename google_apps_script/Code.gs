@@ -76,6 +76,9 @@ function doPost(e) {
     if (action === "write_settlement") {
       return jsonOut(handleWriteSettlement(req));
     }
+    if (action === "reset_sync") {
+      return jsonOut(handleResetSync());
+    }
 
     return jsonOut({ ok: false, error: "지원하지 않는 action입니다: " + action });
   } catch (err) {
@@ -364,6 +367,24 @@ function handleSyncPull() {
     updatedBy: String(rows[0][1] || ""),
     updatedAt: String(rows[0][2] || "")
   };
+}
+
+function handleResetSync() {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var ws = ss.getSheetByName(SYNC_SHEET_NAME);
+    if (ws) {
+      var lastRow = ws.getLastRow();
+      if (lastRow >= 2) {
+        ws.getRange(2, 1, lastRow - 1, 3).clearContent();
+      }
+    }
+    return { ok: true, cleared: true };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function sanitizeSheetName(name, fallback) {
