@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
@@ -74,6 +74,7 @@ export function MusicCampPage({
   const mcPageSize = 25;
   const [pickedUnpaid, setPickedUnpaid] = useState<string | null>(null);
   const [dmMessage, setDmMessage] = useState('');
+  const lastSyncedSigRef = useRef<string | null>(null);
 
   useEffect(() => {
     setSheetName(appState.music_camp.selected_sheet);
@@ -142,10 +143,9 @@ export function MusicCampPage({
     maxD,
   ]);
 
-  // 수동 변경 발생 시 2초 뒤 구글 시트 '뮤직캠프 정산' 탭 자동 반영
+  // 앱의 뮤캠 정산 표가 마지막 시트 반영과 1건이라도 다르면 2초 뒤 자동 일치
   useEffect(() => {
     if (
-      !hasUnsyncedChanges ||
       appState.data_mode !== 'real' ||
       !result ||
       loading ||
@@ -155,6 +155,13 @@ export function MusicCampPage({
     ) {
       return;
     }
+    const sig = JSON.stringify(result.member_status.map((r) => [r.이름, r.납부여부, r.구분, r.납부금액]));
+    if (lastSyncedSigRef.current === null && !hasUnsyncedChanges) {
+      lastSyncedSigRef.current = sig;
+      return;
+    }
+    if (lastSyncedSigRef.current === sig && !hasUnsyncedChanges) return;
+
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       if (cancelled) return;
@@ -171,6 +178,7 @@ export function MusicCampPage({
           workState: latest.work_state,
         });
         if (cancelled) return;
+        lastSyncedSigRef.current = sig;
         if (res.syncMeta && onSheetsConfigChange) {
           const updated: SheetsConfig = {
             ...sheetsConfig,
@@ -183,7 +191,7 @@ export function MusicCampPage({
           onSheetsConfigChange(updated);
         }
         onSheetsSynced?.(latest.work_state);
-        toast.success(`구글 시트 '${res.sheetName}' 탭에 자동 반영되었습니다.`);
+        toast.success(`구글 시트 '${res.sheetName}' 탭이 앱과 자동 동기화되었습니다.`);
       } catch {
         // ignore transient errors
       } finally {

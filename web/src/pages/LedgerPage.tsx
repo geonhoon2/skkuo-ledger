@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import NumberFlow from '@number-flow/react';
 import { toast } from 'sonner';
@@ -167,6 +167,7 @@ export function LedgerPage({
   const [detailTab, setDetailTab] = useState<'donors' | 'expense' | 'income'>('expense');
   const [expPage, setExpPage] = useState(1);
   const [incPage, setIncPage] = useState(1);
+  const lastSyncedSigRef = useRef<string | null>(null);
 
   const updateRound = (idx: number, field: 'amount' | 'surcharge', value: number) => {
     setDuesRounds((prev) => {
@@ -239,10 +240,9 @@ export function LedgerPage({
     maxD,
   ]);
 
-  // 카테고리 수동 변경 발생 시 2초 뒤 구글 시트 '지출 내역'·'후원 목록' 탭 자동 반영
+  // 앱의 결산 내역이 마지막 시트 반영과 1건이라도 다르면 2초 뒤 자동 일치
   useEffect(() => {
     if (
-      !hasUnsyncedChanges ||
       appState.data_mode !== 'real' ||
       !data ||
       loading ||
@@ -252,6 +252,16 @@ export function LedgerPage({
     ) {
       return;
     }
+    const sig = JSON.stringify([
+      data.expense_detail.map((r) => [r.tx_id, r.카테고리, r.지출금액]),
+      data.income_detail.map((r) => [r.tx_id, r.카테고리, r.입금액]),
+    ]);
+    if (lastSyncedSigRef.current === null && !hasUnsyncedChanges) {
+      lastSyncedSigRef.current = sig;
+      return;
+    }
+    if (lastSyncedSigRef.current === sig && !hasUnsyncedChanges) return;
+
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       if (cancelled) return;
@@ -267,6 +277,7 @@ export function LedgerPage({
           workState: latest.work_state,
         });
         if (cancelled) return;
+        lastSyncedSigRef.current = sig;
         if (res.syncMeta && onSheetsConfigChange) {
           const updated: SheetsConfig = {
             ...sheetsConfig,
@@ -276,7 +287,7 @@ export function LedgerPage({
           onSheetsConfigChange(updated);
         }
         onSheetsSynced?.(latest.work_state);
-        toast.success(`구글 시트 '${res.expenseSheetName}'·'${res.donorSheetName}' 탭에 자동 반영되었습니다.`);
+        toast.success(`구글 시트 '${res.expenseSheetName}'·'${res.donorSheetName}' 탭이 앱과 자동 동기화되었습니다.`);
       } catch {
         // ignore transient errors
       } finally {

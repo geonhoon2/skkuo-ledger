@@ -130,6 +130,7 @@ export function DuesPage({
   const [newMemberInput, setNewMemberInput] = useState('');
   const [showRemovedPanel, setShowRemovedPanel] = useState(false);
   const manuallyUnlockedRoundsRef = useRef<Set<string>>(new Set());
+  const lastSyncedSigByRoundRef = useRef<Record<string, string>>({});
   const [tablePage, setTablePage] = useState(1);
   const tablePageSize = 25;
 
@@ -318,10 +319,9 @@ export function DuesPage({
     }
   }, [appState.data_mode, result, roundName]);
 
-  // 수동 변경 발생 시 2초 뒤 현재 차수 구글 시트 탭(표 + 수식 + _SKKUO_SYNC) 자동 반영
+  // 앱의 정산 표(result)가 마지막으로 시트에 반영된 내용과 1건이라도 다르면 2초 뒤 자동 일치
   useEffect(() => {
     if (
-      !hasUnsyncedChanges ||
       appState.data_mode !== 'real' ||
       !result ||
       loading ||
@@ -331,6 +331,22 @@ export function DuesPage({
     ) {
       return;
     }
+    const sig = JSON.stringify([
+      roundName,
+      targetAmount,
+      surchargeAmount,
+      result.member_status.map((r) => [r.이름, r.납부여부, r.구분, r.납부금액]),
+    ]);
+    const prevSig = lastSyncedSigByRoundRef.current[roundName];
+    // 최초 탭 진입 시점에는 기준값만 기억하되, 이미 수동 변경이 있거나 이후 값이 달라지면 즉시 자동 동기화
+    if (prevSig === undefined && !hasUnsyncedChanges) {
+      lastSyncedSigByRoundRef.current[roundName] = sig;
+      return;
+    }
+    if (prevSig === sig && !hasUnsyncedChanges) return;
+    // 아직 입금이 0건이고 수동 변경도 없는 미래 차수 구경 시 불필요한 덮어쓰기 방지
+    if (result.summary.paid_count === 0 && !hasUnsyncedChanges) return;
+
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       if (cancelled) return;
@@ -347,6 +363,7 @@ export function DuesPage({
           workState: latest.work_state,
         });
         if (cancelled) return;
+        lastSyncedSigByRoundRef.current[roundName] = sig;
         if (res.syncMeta && onSheetsConfigChange) {
           const updated: SheetsConfig = {
             ...sheetsConfig,
@@ -359,7 +376,7 @@ export function DuesPage({
           onSheetsConfigChange(updated);
         }
         onSheetsSynced?.(latest.work_state);
-        toast.success(`구글 시트 '${res.sheetName}' 탭에 자동 반영되었습니다.`);
+        toast.success(`구글 시트 '${res.sheetName}' 탭이 앱과 자동 동기화되었습니다.`);
       } catch {
         // 일시 오류 시 미반영 표시 유지 (수동 버튼으로 재시도 가능)
       } finally {
