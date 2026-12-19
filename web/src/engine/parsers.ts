@@ -67,9 +67,10 @@ function isInvalidRosterName(name: string): boolean {
 }
 
 /**
- * 6자리/8자리 hex 색상이 주황색(객원 표시용)인지 HSL 기준으로 판별.
- * - Google Sheets·Excel 기본 주황 팔레트(#FF9900, #F6B26B, #F9CB9C, #FCE5CD, #ED7D31, #F4B084, #FCE4D6 등): H 10°~40°
- * - 기존 정단원 체크용 노란색(#FFF2CC: H 44.7°, #FFFF00: H 60°)은 제외하지 않음.
+ * 6자리/8자리 hex 색상이 객원 표시용 주황색인지 HSL 기준으로 판별.
+ * - Excel 진한 주황(#FFC000: H=45°, L=50%) 및 일반 주황(#FF9900, #ED7D31, #F6B26B 등): H 10°~48°, L 20%~85%
+ * - 아주 연한 주황(#FCE5CD, #FCE4D6 등): H 10°~35°, L 20%~93%
+ * - 파트장 노란색(#FFFF00: H=60°) 및 40회 체크 연노랑(#FFF2CC: H=44.7°, L=90%)은 정단원으로 유지!
  */
 export function isOrangeHex(hexRaw: string | null | undefined): boolean {
   if (!hexRaw) return false;
@@ -97,7 +98,12 @@ export function isOrangeHex(hexRaw: string | null | undefined): boolean {
   h = Math.round(h * 60);
   if (h < 0) h += 360;
 
-  return h >= 10 && h <= 40 && s >= 0.3 && l >= 0.2 && l <= 0.93;
+  if (s < 0.3 || l < 0.2) return false;
+  // 진한 주황 / Excel #FFC000(H=45, L=50) 포함 (연노랑 #FFF2CC L=90%는 제외하지 않음)
+  if (h >= 10 && h <= 48 && l <= 0.85) return true;
+  // 연한 주황 (#FCE5CD H=31, #FCE4D6 H=22)
+  if (h >= 10 && h <= 35 && l <= 0.93) return true;
+  return false;
 }
 
 /**
@@ -518,11 +524,20 @@ export async function parseRosterExcel(
       const name = cellStr(v);
       if (!name) continue;
 
-      // 주황색 셀(객원) 자동 제외
+      // 주황색 셀(객원, #FFC000 등) 자동 제외 (이름 셀 또는 바로 앞 파트 셀이 주황색인 경우)
       const cellAddr = XLSX.utils.encode_cell({ r, c });
+      const prevAddr = c > 0 ? XLSX.utils.encode_cell({ r, c: c - 1 }) : null;
       const cellHex = fillColors.get(cellAddr);
-      if (isOrangeHex(cellHex)) {
+      const prevHex = prevAddr ? fillColors.get(prevAddr) : undefined;
+      if (isOrangeHex(cellHex) || (nameCols.length === 1 && isOrangeHex(prevHex))) {
         excluded.push(`${name}(객원)`);
+        continue;
+      }
+
+      // 같은 행의 다음 열(기수/구분)에 '유급', '객원', '대여비'가 적힌 경우 유급 객원으로 자동 제외
+      const nextText = cellStr(row[c + 1]);
+      if (nameCols.length === 1 && (nextText.includes('유급') || nextText.includes('객원') || nextText.includes('대여비'))) {
+        excluded.push(`${name}(${nextText})`);
         continue;
       }
 

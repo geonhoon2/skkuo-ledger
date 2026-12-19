@@ -44,7 +44,10 @@ function isOrangeHex(hexRaw) {
   var h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
   h = Math.round(h * 60);
   if (h < 0) h += 360;
-  return h >= 10 && h <= 40 && s >= 0.3 && l >= 0.2 && l <= 0.93;
+  if (s < 0.3 || l < 0.2) return false;
+  if (h >= 10 && h <= 48 && l <= 0.85) return true;
+  if (h >= 10 && h <= 35 && l <= 0.93) return true;
+  return false;
 }
 
 function doGet() {
@@ -193,8 +196,14 @@ function handleReadRoster(req) {
       var colIdx = nameCols[j];
       var name = String(row[colIdx] || "").trim();
       if (!name) continue;
-      // 주황색 셀(객원) 자동 제외
-      if (isOrangeHex(bgRow[colIdx])) {
+      // 주황색 셀(객원, #FFC000 등) 및 유급/대여비 객원 자동 제외
+      var prevBg = colIdx > 0 ? bgRow[colIdx - 1] : null;
+      if (isOrangeHex(bgRow[colIdx]) || (nameCols.length === 1 && isOrangeHex(prevBg))) {
+        excludedCount++;
+        continue;
+      }
+      var nextCellText = String(row[colIdx + 1] || "").trim();
+      if (nameCols.length === 1 && (nextCellText.indexOf("유급") >= 0 || nextCellText.indexOf("객원") >= 0 || nextCellText.indexOf("대여비") >= 0)) {
         excludedCount++;
         continue;
       }
