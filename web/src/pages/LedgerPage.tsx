@@ -42,6 +42,7 @@ import type {
   ExpenseDetailRow,
   IncomeDetailRow,
   LedgerResponse,
+  WorkState,
 } from '../types';
 
 interface CategoryBreakdownCardProps {
@@ -140,7 +141,7 @@ interface LedgerPageProps {
   sheetsConfig?: SheetsConfig;
   onSheetsConfigChange?: (next: SheetsConfig) => void;
   hasUnsyncedChanges?: boolean;
-  onSheetsSynced?: () => void;
+  onSheetsSynced?: (ws?: WorkState) => void;
 }
 
 export function LedgerPage({
@@ -274,7 +275,7 @@ export function LedgerPage({
           saveSheetsConfig(updated);
           onSheetsConfigChange(updated);
         }
-        onSheetsSynced?.();
+        onSheetsSynced?.(latest.work_state);
         toast.success(`구글 시트 '${res.expenseSheetName}'·'${res.donorSheetName}' 탭에 자동 반영되었습니다.`);
       } catch {
         // ignore transient errors
@@ -563,7 +564,7 @@ export function LedgerPage({
                         saveSheetsConfig(updated);
                         onSheetsConfigChange(updated);
                       }
-                      onSheetsSynced?.();
+                      onSheetsSynced?.(latest.work_state);
                       toast.success(
                         `구글 시트 '${res.expenseSheetName}'(${res.expenseCount}건)·'${res.donorSheetName}'(${res.donorCount}건) 업데이트 완료`,
                       );

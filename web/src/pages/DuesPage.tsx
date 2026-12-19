@@ -59,7 +59,7 @@ import { KpiCard } from '../components/KpiCard';
 import { isSheetsReady, saveSheetsConfig, type SheetsConfig, sheetsSync } from '../engine/sheetsSync';
 import { useIsNarrow } from '../hooks';
 import { ReviewQueue } from '../components/ReviewQueue';
-import type { AppStatePayload, DuesReconcileResponse, MemberStatusRow } from '../types';
+import type { AppStatePayload, DuesReconcileResponse, MemberStatusRow, WorkState } from '../types';
 
 type PresetId = 'r1' | 'r2' | 'r3' | 'custom';
 
@@ -77,7 +77,7 @@ interface DuesPageProps {
   sheetsConfig?: SheetsConfig;
   onSheetsConfigChange?: (next: SheetsConfig) => void;
   hasUnsyncedChanges?: boolean;
-  onSheetsSynced?: () => void;
+  onSheetsSynced?: (ws?: WorkState) => void;
 }
 
 const CLUB_ACCOUNT = '우리 1005-903-992337 (성균관대 오케스트라)';
@@ -358,7 +358,7 @@ export function DuesPage({
           saveSheetsConfig(updated);
           onSheetsConfigChange(updated);
         }
-        onSheetsSynced?.();
+        onSheetsSynced?.(latest.work_state);
         toast.success(`구글 시트 '${res.sheetName}' 탭에 자동 반영되었습니다.`);
       } catch {
         // 일시 오류 시 미반영 표시 유지 (수동 버튼으로 재시도 가능)
@@ -794,7 +794,7 @@ export function DuesPage({
                         saveSheetsConfig(updated);
                         onSheetsConfigChange(updated);
                       }
-                      onSheetsSynced?.();
+                      onSheetsSynced?.(latest.work_state);
                       toast.success(`구글 시트 '${res.sheetName}' 탭에 ${res.rowCount}명 결과를 반영했습니다.`);
                     } catch (err) {
                       toast.error((err as Error).message);

@@ -62,7 +62,7 @@ import { MusicCampPage } from './pages/MusicCampPage';
 import { SearchPage } from './pages/SearchPage';
 import skkuoEmblem from './assets/skkuo_emblem.png';
 import { skkuoBrandTheme } from './themes/skkuo-brand';
-import type { AppStatePayload } from './types';
+import type { AppStatePayload, WorkState } from './types';
 
 type ActiveTab = 'dues' | 'music_camp' | 'ledger' | 'search';
 
@@ -213,10 +213,13 @@ function LedgerWorkspace({
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [hasUnsyncedChanges]);
 
-  const markSheetsSynced = (stateOverride?: AppStatePayload) => {
-    const target = stateOverride ?? appState;
-    if (target) {
-      syncedWorkHashRef.current = JSON.stringify(target.work_state);
+  const markSheetsSynced = (stateOrWork?: AppStatePayload | WorkState) => {
+    if (stateOrWork && 'work_state' in stateOrWork) {
+      syncedWorkHashRef.current = JSON.stringify(stateOrWork.work_state);
+    } else if (stateOrWork) {
+      syncedWorkHashRef.current = JSON.stringify(stateOrWork);
+    } else if (appState) {
+      syncedWorkHashRef.current = JSON.stringify(appState.work_state);
     }
     setHasUnsyncedChanges(false);
   };
@@ -1046,7 +1049,7 @@ function LedgerWorkspace({
                       sheetsConfig={sheetsConfig}
                       onSheetsConfigChange={setSheetsConfig}
                       hasUnsyncedChanges={hasUnsyncedChanges}
-                      onSheetsSynced={() => markSheetsSynced()}
+                      onSheetsSynced={(ws) => markSheetsSynced(ws)}
                     />
                   )}
                   {activeTab === 'music_camp' && (
@@ -1056,7 +1059,7 @@ function LedgerWorkspace({
                       sheetsConfig={sheetsConfig}
                       onSheetsConfigChange={setSheetsConfig}
                       hasUnsyncedChanges={hasUnsyncedChanges}
-                      onSheetsSynced={() => markSheetsSynced()}
+                      onSheetsSynced={(ws) => markSheetsSynced(ws)}
                     />
                   )}
                   {activeTab === 'ledger' && (
@@ -1066,7 +1069,7 @@ function LedgerWorkspace({
                       sheetsConfig={sheetsConfig}
                       onSheetsConfigChange={setSheetsConfig}
                       hasUnsyncedChanges={hasUnsyncedChanges}
-                      onSheetsSynced={() => markSheetsSynced()}
+                      onSheetsSynced={(ws) => markSheetsSynced(ws)}
                     />
                   )}
                   {activeTab === 'search' && (

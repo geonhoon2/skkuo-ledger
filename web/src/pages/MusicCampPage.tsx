@@ -35,7 +35,7 @@ import { api, asIsoDate, fmtKRW } from '../api';
 import { KpiCard } from '../components/KpiCard';
 import { ReviewQueue } from '../components/ReviewQueue';
 import { isSheetsReady, saveSheetsConfig, type SheetsConfig, sheetsSync } from '../engine/sheetsSync';
-import type { AppStatePayload, McReconcileResponse, MemberStatusRow } from '../types';
+import type { AppStatePayload, McReconcileResponse, MemberStatusRow, WorkState } from '../types';
 
 interface MusicCampPageProps {
   appState: AppStatePayload;
@@ -43,7 +43,7 @@ interface MusicCampPageProps {
   sheetsConfig?: SheetsConfig;
   onSheetsConfigChange?: (next: SheetsConfig) => void;
   hasUnsyncedChanges?: boolean;
-  onSheetsSynced?: () => void;
+  onSheetsSynced?: (ws?: WorkState) => void;
 }
 
 export function MusicCampPage({
@@ -182,7 +182,7 @@ export function MusicCampPage({
           saveSheetsConfig(updated);
           onSheetsConfigChange(updated);
         }
-        onSheetsSynced?.();
+        onSheetsSynced?.(latest.work_state);
         toast.success(`구글 시트 '${res.sheetName}' 탭에 자동 반영되었습니다.`);
       } catch {
         // ignore transient errors
@@ -565,7 +565,7 @@ export function MusicCampPage({
                         saveSheetsConfig(updated);
                         onSheetsConfigChange(updated);
                       }
-                      onSheetsSynced?.();
+                      onSheetsSynced?.(latest.work_state);
                       toast.success(`구글 시트 '${res.sheetName}' 탭에 ${res.rowCount}명 뮤캠 정산 결과를 반영했습니다.`);
                     } catch (err) {
                       toast.error((err as Error).message);
