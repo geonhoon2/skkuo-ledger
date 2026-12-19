@@ -9,10 +9,9 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
-import { Check, Cloud, CloudDownload, Copy, Link2, Unlink } from 'lucide-react';
+import { Cloud, CloudDownload, Link2, Unlink } from 'lucide-react';
 import { api } from '../api';
 import {
-  buildAutoConnectLink,
   clearSheetsConfig,
   defaultSheetsConfig,
   isSheetsReady,
@@ -35,7 +34,6 @@ export function SheetsSyncPanel({
 }: SheetsSyncPanelProps) {
   const [testing, setTesting] = useState(false);
   const [pulling, setPulling] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
   const [selectedRosterSheet, setSelectedRosterSheet] = useState<string>(
     config.sheetNames[0] ?? '',
   );
@@ -114,21 +112,6 @@ export function SheetsSyncPanel({
     clearSheetsConfig();
     onConfigChange(defaultSheetsConfig());
     toast.info('구글 시트 연동을 해제했습니다. (로컬 전용 모드)');
-  };
-
-  const handleCopyAutoConnectLink = async () => {
-    if (!config.webAppUrl.trim()) return;
-    const link = buildAutoConnectLink(config.webAppUrl);
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 1800);
-      toast.success('회계 전용 원클릭 접속 링크를 복사했습니다.', {
-        description: '비공개 인수인계서에 붙여넣어 공유하세요.',
-      });
-    } catch {
-      toast.error('클립보드 복사에 실패했습니다. 브라우저 권한을 확인해 주세요.');
-    }
   };
 
   return (
@@ -224,15 +207,6 @@ export function SheetsSyncPanel({
                 icon={<CloudDownload size={14} />}
                 isLoading={pulling}
                 onClick={handlePull}
-              />
-              <Button
-                label={copiedLink ? '원클릭 링크 복사됨 ✓' : '회계 전용 원클릭 링크 복사'}
-                variant="ghost"
-                size="sm"
-                width="100%"
-                icon={copiedLink ? <Check size={13} /> : <Copy size={13} />}
-                onClick={handleCopyAutoConnectLink}
-                tooltip="이 링크를 클릭하면 별도 설정 없이 구글 시트가 자동 연결됩니다. 비공개 인수인계서에만 보관하세요."
               />
             </VStack>
           )}
