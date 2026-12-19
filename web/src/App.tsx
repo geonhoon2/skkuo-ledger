@@ -397,7 +397,7 @@ function LedgerWorkspace({
                         icon={<ExternalLink size={13} />}
                         variant="ghost"
                         size="sm"
-                        onClick={() => window.open('https://sbiz.wooribank.com', '_blank', 'noopener,noreferrer')}
+                        onClick={() => window.open('https://nbi.wooribank.com/nbi/Dream?withyou=BILGN0008', '_blank', 'noopener,noreferrer')}
                       />
                       {appState.bank.loaded && (
                         <IconButton

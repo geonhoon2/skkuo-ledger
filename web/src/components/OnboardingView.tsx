@@ -10,7 +10,7 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { ExternalLink, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import skkuoEmblem from '../assets/skkuo_emblem.png';
 
-const WOORI_BIZ_URL = 'https://sbiz.wooribank.com';
+const WOORI_BIZ_URL = 'https://nbi.wooribank.com/nbi/Dream?withyou=BILGN0008';
 
 interface OnboardingViewProps {
   sampleAvailable: boolean;

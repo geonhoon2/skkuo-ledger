@@ -312,18 +312,18 @@ export function CommandPalette({
 
                 <Command.Group heading="빠른 작업">
                   <Command.Item
-                    value="우리은행 기업뱅킹 사이트 바로가기 woori sbiz"
+                    value="우리은행 기업뱅킹 기업로그인 사이트 바로가기 woori nbi"
                     onSelect={() =>
                       runAndClose(() =>
-                        window.open('https://sbiz.wooribank.com', '_blank', 'noopener,noreferrer'),
+                        window.open('https://nbi.wooribank.com/nbi/Dream?withyou=BILGN0008', '_blank', 'noopener,noreferrer'),
                       )
                     }
                     style={ITEM_STYLE}
                   >
                     <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <ExternalLink size={15} /> 우리은행 기업뱅킹 열기
+                      <ExternalLink size={15} /> 우리은행 기업로그인 열기
                     </span>
-                    <span style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)' }}>sbiz.wooribank.com</span>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)' }}>nbi.wooribank.com</span>
                   </Command.Item>
                   <Command.Item
                     value="우리은행 거래내역 업로드 파일 올리기"
