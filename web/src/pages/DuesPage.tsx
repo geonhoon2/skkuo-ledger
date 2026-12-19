@@ -18,6 +18,7 @@ import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
+import { IconButton } from '@astryxdesign/core/IconButton';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Selector } from '@astryxdesign/core/Selector';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
@@ -46,6 +47,8 @@ import {
   Filter,
   MessageSquareText,
   SlidersHorizontal,
+  UserMinus,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { api, asIsoDate, fmtKRW } from '../api';
@@ -112,6 +115,7 @@ export function DuesPage({
   const isNarrow = useIsNarrow();
   const [statusFilter, setStatusFilter] = useState<'all' | 'unpaid' | 'paid' | 'special'>('all');
   const [tableSearch, setTableSearch] = useState('');
+  const [newMemberInput, setNewMemberInput] = useState('');
   const [tablePage, setTablePage] = useState(1);
   const tablePageSize = 25;
 
@@ -227,6 +231,7 @@ export function DuesPage({
     appState.data_mode,
     appState.roster.loaded,
     appState.roster.count,
+    appState.roster.members,
     appState.roster.selected_sheet,
     appState.work_state,
     roundName,
@@ -402,57 +407,86 @@ export function DuesPage({
       },
       {
         key: '_override',
-        header: '조정',
-        width: pixel(100),
+        header: '조정 · 제외',
+        width: pixel(132),
         align: 'end',
         renderCell: (row) => {
           const ovKey = `${roundName}::${row.이름}`;
           const curOv = appState.work_state.dues_member_overrides?.[ovKey];
-          if (curOv) {
-            return (
-              <Button
-                label="복원"
-                variant="ghost"
-                size="sm"
-                onClick={async () => {
-                  const prevOv = curOv;
-                  const next = await api.setMemberOverride('dues', ovKey, null);
-                  onStateChange(next);
-                  toast.info(`${row.이름} 단원 수동 조정을 되돌렸습니다.`, {
-                    action: {
-                      label: '다시 적용',
-                      onClick: async () => {
-                        onStateChange(await api.setMemberOverride('dues', ovKey, prevOv));
-                      },
-                    },
-                  });
-                }}
-              />
-            );
-          }
           const isPaid = row.납부여부 === 'o';
-          return (
-            <Button
-              label={isPaid ? '미납' : '완납'}
-              variant={isPaid ? 'ghost' : 'secondary'}
+          const removeBtn = (
+            <IconButton
+              label={`${row.이름} 명단에서 제외`}
+              tooltip="명단에서 삭제"
+              icon={<UserMinus size={14} />}
+              variant="ghost"
               size="sm"
               onClick={async () => {
-                const nextStatus = isPaid ? 'unpaid' : 'paid';
-                const next = await api.setMemberOverride('dues', ovKey, nextStatus);
+                const next = await api.removeRosterMember(row.이름);
                 onStateChange(next);
-                toast.success(
-                  `${row.이름} 단원을 ${nextStatus === 'paid' ? '수동 완납' : '미납'} 처리했습니다.`,
-                  {
-                    action: {
-                      label: '되돌리기',
-                      onClick: async () => {
-                        onStateChange(await api.setMemberOverride('dues', ovKey, null));
-                      },
+                toast.info(`'${row.이름}'을(를) 단원 명단에서 제외했습니다.`, {
+                  action: {
+                    label: '되돌리기',
+                    onClick: async () => {
+                      onStateChange(await api.addRosterMembers(row.이름));
                     },
                   },
-                );
+                });
               }}
             />
+          );
+
+          if (curOv) {
+            return (
+              <HStack gap={1} justify="end" align="center">
+                <Button
+                  label="복원"
+                  variant="ghost"
+                  size="sm"
+                  onClick={async () => {
+                    const prevOv = curOv;
+                    const next = await api.setMemberOverride('dues', ovKey, null);
+                    onStateChange(next);
+                    toast.info(`${row.이름} 단원 수동 조정을 되돌렸습니다.`, {
+                      action: {
+                        label: '다시 적용',
+                        onClick: async () => {
+                          onStateChange(await api.setMemberOverride('dues', ovKey, prevOv));
+                        },
+                      },
+                    });
+                  }}
+                />
+                {removeBtn}
+              </HStack>
+            );
+          }
+
+          return (
+            <HStack gap={1} justify="end" align="center">
+              <Button
+                label={isPaid ? '미납' : '완납'}
+                variant={isPaid ? 'ghost' : 'secondary'}
+                size="sm"
+                onClick={async () => {
+                  const nextStatus = isPaid ? 'unpaid' : 'paid';
+                  const next = await api.setMemberOverride('dues', ovKey, nextStatus);
+                  onStateChange(next);
+                  toast.success(
+                    `${row.이름} 단원을 ${nextStatus === 'paid' ? '수동 완납' : '미납'} 처리했습니다.`,
+                    {
+                      action: {
+                        label: '되돌리기',
+                        onClick: async () => {
+                          onStateChange(await api.setMemberOverride('dues', ovKey, null));
+                        },
+                      },
+                    },
+                  );
+                }}
+              />
+              {removeBtn}
+            </HStack>
           );
         },
       },
@@ -859,17 +893,45 @@ export function DuesPage({
                 </HStack>
               }
               endContent={
-                <TextInput
-                  label="단원 검색"
-                  isLabelHidden
-                  placeholder="이름·기재내용 검색..."
-                  value={tableSearch}
-                  onChange={(v) => setTableSearch(v)}
-                  startIcon={<Filter size={14} />}
-                  hasClear
-                  size="sm"
-                  width={210}
-                />
+                <HStack gap={2} align="center" wrap="wrap">
+                  <HStack gap={1} align="center">
+                    <TextInput
+                      label="단원 수기 추가"
+                      isLabelHidden
+                      placeholder="단원 추가 (쉼표 구분)"
+                      value={newMemberInput}
+                      onChange={(v) => setNewMemberInput(v)}
+                      size="sm"
+                      width={165}
+                    />
+                    <Button
+                      label="추가"
+                      variant="secondary"
+                      size="sm"
+                      icon={<UserPlus size={14} />}
+                      isDisabled={!newMemberInput.trim()}
+                      onClick={async () => {
+                        const raw = newMemberInput.trim();
+                        if (!raw) return;
+                        const next = await api.addRosterMembers(raw);
+                        onStateChange(next);
+                        setNewMemberInput('');
+                        toast.success(`단원 명단에 추가했습니다. (현재 ${next.roster.count}명)`);
+                      }}
+                    />
+                  </HStack>
+                  <TextInput
+                    label="단원 검색"
+                    isLabelHidden
+                    placeholder="이름·기재내용 검색..."
+                    value={tableSearch}
+                    onChange={(v) => setTableSearch(v)}
+                    startIcon={<Filter size={14} />}
+                    hasClear
+                    size="sm"
+                    width={195}
+                  />
+                </HStack>
               }
             />
 

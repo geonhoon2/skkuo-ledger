@@ -24,6 +24,8 @@ export interface PersistedMetaState {
   mc_member_overrides: Record<string, 'paid' | 'unpaid'>;
   expense_cat_overrides: Record<number, string>;
   income_cat_overrides: Record<number, string>;
+  roster_added: string[];
+  roster_removed: string[];
 }
 
 const DB_NAME = 'skkuo_ledger_local_db';
@@ -47,6 +49,8 @@ export function defaultPersistedMeta(): PersistedMetaState {
     mc_member_overrides: {},
     expense_cat_overrides: {},
     income_cat_overrides: {},
+    roster_added: [],
+    roster_removed: [],
   };
 }
 

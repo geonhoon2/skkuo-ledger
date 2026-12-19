@@ -145,6 +145,25 @@ function getActiveBank(): { parsed: ParsedBankResult | null; filename: string } 
   };
 }
 
+function applyRosterEdits(baseMembers: string[]): string[] {
+  const removed = new Set(metaState.roster_removed ?? []);
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const m of baseMembers) {
+    if (!removed.has(m) && !seen.has(m)) {
+      seen.add(m);
+      out.push(m);
+    }
+  }
+  for (const m of metaState.roster_added ?? []) {
+    if (!removed.has(m) && !seen.has(m)) {
+      seen.add(m);
+      out.push(m);
+    }
+  }
+  return out;
+}
+
 async function getActiveRoster(): Promise<{ members: string[]; info: RosterMeta }> {
   if (metaState.data_mode === 'sample') {
     if (!sampleRosterParsed) {
@@ -162,23 +181,24 @@ async function getActiveRoster(): Promise<{ members: string[]; info: RosterMeta 
         },
       };
     }
+    const members = applyRosterEdits(sampleRosterParsed.members);
     return {
-      members: sampleRosterParsed.members,
+      members,
       info: {
         loaded: true,
         source: 'sample',
         filename: 'sample_roster.xlsx',
         sheets: sampleRosterParsed.sheets,
         selected_sheet: sampleRosterParsed.selectedSheet,
-        count: sampleRosterParsed.members.length,
-        excluded_count: sampleRosterParsed.excluded.length,
-        members: sampleRosterParsed.members,
+        count: members.length,
+        excluded_count: sampleRosterParsed.excluded.length + (metaState.roster_removed?.length ?? 0),
+        members,
       },
     };
   }
 
   if (metaState.roster_input_mode === 'text') {
-    const members = parseRosterText(metaState.roster_text_raw);
+    const members = applyRosterEdits(parseRosterText(metaState.roster_text_raw));
     return {
       members,
       info: {
@@ -188,41 +208,43 @@ async function getActiveRoster(): Promise<{ members: string[]; info: RosterMeta 
         sheets: [],
         selected_sheet: null,
         count: members.length,
-        excluded_count: 0,
+        excluded_count: metaState.roster_removed?.length ?? 0,
         members,
       },
     };
   }
 
   if (!realRosterSlot) {
+    const members = applyRosterEdits([]);
     return {
-      members: [],
+      members,
       info: {
-        loaded: false,
+        loaded: members.length > 0,
         source: 'excel',
-        filename: '',
+        filename: members.length > 0 ? '수기 추가 명단' : '',
         sheets: [],
         selected_sheet: null,
-        count: 0,
+        count: members.length,
         excluded_count: 0,
-        members: [],
+        members,
       },
     };
   }
 
   const parsed = await parseRosterExcel(realRosterSlot.bytes, metaState.roster_sheet, realRosterSlot.filename);
   metaState.roster_sheet = parsed.selectedSheet;
+  const members = applyRosterEdits(parsed.members);
   return {
-    members: parsed.members,
+    members,
     info: {
       loaded: true,
       source: 'excel',
       filename: realRosterSlot.filename,
       sheets: parsed.sheets,
       selected_sheet: parsed.selectedSheet,
-      count: parsed.members.length,
-      excluded_count: parsed.excluded.length,
-      members: parsed.members,
+      count: members.length,
+      excluded_count: parsed.excluded.length + (metaState.roster_removed?.length ?? 0),
+      members,
     },
   };
 }
@@ -408,6 +430,8 @@ export const api = {
     realRosterSlot = { filename: file.name, bytes };
     metaState.roster_input_mode = 'excel';
     metaState.roster_sheet = parsed.selectedSheet;
+    metaState.roster_added = [];
+    metaState.roster_removed = [];
     await saveFileSlot('roster', file.name, bytes);
     savePersistedMeta(metaState);
     return buildStatePayload();
@@ -418,7 +442,40 @@ export const api = {
     realRosterSlot = null;
     metaState.roster_sheet = null;
     metaState.roster_text_raw = '';
+    metaState.roster_added = [];
+    metaState.roster_removed = [];
     await deleteFileSlot('roster');
+    savePersistedMeta(metaState);
+    return buildStatePayload();
+  },
+
+  addRosterMembers: async (rawInput: string): Promise<AppStatePayload> => {
+    await ensureInitialized();
+    const names = rawInput
+      .split(/[\n,\t]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (names.length === 0) return buildStatePayload();
+    const removedSet = new Set(metaState.roster_removed ?? []);
+    const addedSet = new Set(metaState.roster_added ?? []);
+    for (const n of names) {
+      removedSet.delete(n);
+      addedSet.add(n);
+    }
+    metaState.roster_removed = Array.from(removedSet);
+    metaState.roster_added = Array.from(addedSet);
+    savePersistedMeta(metaState);
+    return buildStatePayload();
+  },
+
+  removeRosterMember: async (name: string): Promise<AppStatePayload> => {
+    await ensureInitialized();
+    const clean = name.trim();
+    if (!clean) return buildStatePayload();
+    metaState.roster_added = (metaState.roster_added ?? []).filter((m) => m !== clean);
+    const removedSet = new Set(metaState.roster_removed ?? []);
+    removedSet.add(clean);
+    metaState.roster_removed = Array.from(removedSet);
     savePersistedMeta(metaState);
     return buildStatePayload();
   },
