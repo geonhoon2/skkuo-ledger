@@ -4,7 +4,6 @@ import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { HStack } from '@astryxdesign/core/HStack';
-import { Selector } from '@astryxdesign/core/Selector';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -34,9 +33,6 @@ export function SheetsSyncPanel({
 }: SheetsSyncPanelProps) {
   const [testing, setTesting] = useState(false);
   const [pulling, setPulling] = useState(false);
-  const [selectedRosterSheet, setSelectedRosterSheet] = useState<string>(
-    config.sheetNames[0] ?? '',
-  );
 
   const ready = isSheetsReady(config);
 
@@ -58,9 +54,6 @@ export function SheetsSyncPanel({
       };
       saveSheetsConfig(next);
       onConfigChange(next);
-      if (res.sheetNames.length > 0 && !res.sheetNames.includes(selectedRosterSheet)) {
-        setSelectedRosterSheet(res.sheetNames[0]);
-      }
       toast.success(`'${res.spreadsheetTitle}' 연결 완료 (시트 ${res.sheetNames.length}개)`);
     } catch (err) {
       updateField({ connected: false });
@@ -73,33 +66,18 @@ export function SheetsSyncPanel({
   const handlePull = async () => {
     setPulling(true);
     try {
-      const targetSheet = selectedRosterSheet || config.sheetNames[0] || '';
-      const [rosterRes, syncRes] = await Promise.all([
-        targetSheet ? sheetsSync.readRoster(config, targetSheet, 'dues') : Promise.resolve(null),
-        sheetsSync.pullWorkState(config),
-      ]);
-
-      const nextState = await api.importFromSheet({
-        members: rosterRes?.members,
-        workState: syncRes.hasSyncData ? syncRes.workState : null,
-      });
-      onAppStateChange(nextState);
-
-      if (syncRes.hasSyncData && syncRes.updatedAt) {
-        updateField({ lastSyncedAt: syncRes.updatedAt });
-      }
-
-      const parts: string[] = [];
-      if (rosterRes?.members?.length) {
-        parts.push(`명단 ${rosterRes.members.length}명('${rosterRes.sheetName}')`);
-      }
-      if (syncRes.hasSyncData) {
-        parts.push('공유 작업상태');
-      }
-      if (parts.length > 0) {
-        toast.success(`구글 시트에서 ${parts.join(' · ')} 불러오기 완료`);
+      const syncRes = await sheetsSync.pullWorkState(config);
+      if (syncRes.hasSyncData && syncRes.workState) {
+        const nextState = await api.importFromSheet({
+          workState: syncRes.workState,
+        });
+        onAppStateChange(nextState);
+        if (syncRes.updatedAt) {
+          updateField({ lastSyncedAt: syncRes.updatedAt });
+        }
+        toast.success('구글 시트에서 최신 공유 작업상태를 불러왔습니다.');
       } else {
-        toast.info('시트 연결은 정상이나 불러올 명단·동기화 기록이 아직 없습니다.');
+        toast.info('시트 연결은 정상이나 불러올 공유 작업 기록이 아직 없습니다.');
       }
     } catch (err) {
       toast.error((err as Error).message);
@@ -189,26 +167,15 @@ export function SheetsSyncPanel({
           </HStack>
 
           {ready && (
-            <VStack gap={1.5} paddingBlockStart={1}>
-              {config.sheetNames.length > 0 && (
-                <Selector
-                  label="명단 불러올 시트"
-                  size="sm"
-                  value={selectedRosterSheet || config.sheetNames[0]}
-                  options={config.sheetNames.map((n) => ({ value: n, label: n }))}
-                  onChange={(v) => v && setSelectedRosterSheet(v)}
-                />
-              )}
-              <Button
-                label="시트에서 명단·작업상태 불러오기"
-                variant="secondary"
-                size="sm"
-                width="100%"
-                icon={<CloudDownload size={14} />}
-                isLoading={pulling}
-                onClick={handlePull}
-              />
-            </VStack>
+            <Button
+              label="공유 작업상태 지금 불러오기"
+              variant="secondary"
+              size="sm"
+              width="100%"
+              icon={<CloudDownload size={14} />}
+              isLoading={pulling}
+              onClick={handlePull}
+            />
           )}
         </VStack>
       </Collapsible>
