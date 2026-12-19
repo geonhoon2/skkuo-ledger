@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -190,18 +191,28 @@ export function ReviewQueue({
           collapsible={{ defaultIsOpen: true }}
         >
           <VStack gap={2}>
-            {p1Rows.map((row) => (
-              <ReviewItemRow
-                key={row.tx_id}
-                row={row}
-                memberOptions={memberOptions}
-                defaultRecognizedAmount={defaultRecognizedAmount}
-                ignoreLabel={ignoreLabel}
-                amountLabel={amountLabel}
-                onConfirmLink={onConfirmLink}
-                onIgnore={onIgnore}
-              />
-            ))}
+            <AnimatePresence initial={false} mode="popLayout">
+              {p1Rows.map((row) => (
+                <motion.div
+                  key={row.tx_id}
+                  layout
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, x: 24, scale: 0.97 }}
+                  transition={{ duration: 0.18, ease: 'easeOut' }}
+                >
+                  <ReviewItemRow
+                    row={row}
+                    memberOptions={memberOptions}
+                    defaultRecognizedAmount={defaultRecognizedAmount}
+                    ignoreLabel={ignoreLabel}
+                    amountLabel={amountLabel}
+                    onConfirmLink={onConfirmLink}
+                    onIgnore={onIgnore}
+                  />
+                </motion.div>
+              ))}
+            </AnimatePresence>
           </VStack>
         </Banner>
       )}
@@ -239,18 +250,28 @@ export function ReviewQueue({
                   <Divider />
                 </>
               )}
-              {p2Rows.map((row) => (
-                <ReviewItemRow
-                  key={row.tx_id}
-                  row={row}
-                  memberOptions={memberOptions}
-                  defaultRecognizedAmount={defaultRecognizedAmount}
-                  ignoreLabel={ignoreLabel}
-                  amountLabel={amountLabel}
-                  onConfirmLink={onConfirmLink}
-                  onIgnore={onIgnore}
-                />
-              ))}
+              <AnimatePresence initial={false} mode="popLayout">
+                {p2Rows.map((row) => (
+                  <motion.div
+                    key={row.tx_id}
+                    layout
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, x: 24, scale: 0.97 }}
+                    transition={{ duration: 0.18, ease: 'easeOut' }}
+                  >
+                    <ReviewItemRow
+                      row={row}
+                      memberOptions={memberOptions}
+                      defaultRecognizedAmount={defaultRecognizedAmount}
+                      ignoreLabel={ignoreLabel}
+                      amountLabel={amountLabel}
+                      onConfirmLink={onConfirmLink}
+                      onIgnore={onIgnore}
+                    />
+                  </motion.div>
+                ))}
+              </AnimatePresence>
             </VStack>
           </Collapsible>
         </Card>

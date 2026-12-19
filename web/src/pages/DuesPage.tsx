@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
+import { toast } from 'sonner';
 
 function scrollToId(id: string) {
   document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -32,12 +34,12 @@ import {
 } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { useToast } from '@astryxdesign/core/Toast';
 import { Token } from '@astryxdesign/core/Token';
 import { Toolbar } from '@astryxdesign/core/Toolbar';
 import { VStack } from '@astryxdesign/core/VStack';
 import {
   CalendarRange,
+  Check,
   CheckCircle2,
   CloudUpload,
   Download,
@@ -79,7 +81,7 @@ export function DuesPage({
   sheetsConfig,
   onSheetsConfigChange,
 }: DuesPageProps) {
-  const showToast = useToast();
+  const [dmGridRef] = useAutoAnimate();
   const minD = appState.bank.min_date;
   const maxD = appState.bank.max_date;
 
@@ -118,6 +120,7 @@ export function DuesPage({
   const [deadlineNote, setDeadlineNote] = useState('');
   const [surchargeNote, setSurchargeNote] = useState('');
   const [reminderMsg, setReminderMsg] = useState('');
+  const [copiedMsg, setCopiedMsg] = useState(false);
 
   const handleTargetAmountChange = (v: number) => {
     const clean = Math.max(0, v);
@@ -412,9 +415,17 @@ export function DuesPage({
                 variant="ghost"
                 size="sm"
                 onClick={async () => {
+                  const prevOv = curOv;
                   const next = await api.setMemberOverride('dues', ovKey, null);
                   onStateChange(next);
-                  showToast({ body: `${row.이름} 단원 수동 조정을 되돌렸습니다.`, type: 'info' });
+                  toast.info(`${row.이름} 단원 수동 조정을 되돌렸습니다.`, {
+                    action: {
+                      label: '다시 적용',
+                      onClick: async () => {
+                        onStateChange(await api.setMemberOverride('dues', ovKey, prevOv));
+                      },
+                    },
+                  });
                 }}
               />
             );
@@ -429,10 +440,17 @@ export function DuesPage({
                 const nextStatus = isPaid ? 'unpaid' : 'paid';
                 const next = await api.setMemberOverride('dues', ovKey, nextStatus);
                 onStateChange(next);
-                showToast({
-                  body: `${row.이름} 단원을 ${nextStatus === 'paid' ? '수동 완납' : '미납'} 처리했습니다.`,
-                  type: 'info',
-                });
+                toast.success(
+                  `${row.이름} 단원을 ${nextStatus === 'paid' ? '수동 완납' : '미납'} 처리했습니다.`,
+                  {
+                    action: {
+                      label: '되돌리기',
+                      onClick: async () => {
+                        onStateChange(await api.setMemberOverride('dues', ovKey, null));
+                      },
+                    },
+                  },
+                );
               }}
             />
           );
@@ -445,51 +463,48 @@ export function DuesPage({
   const handleManualLink = async (txId: number, member: string, amount: number) => {
     const next = await api.manualLink('dues', txId, member, amount);
     onStateChange(next);
-    const dismiss = showToast({
-      body: `${member} 단원 완납 반영 (${fmtKRW(amount)})`,
-      type: 'info',
-      endContent: (
-        <Button
-          label="되돌리기"
-          variant="ghost"
-          size="sm"
-          onClick={async () => {
-            dismiss();
-            const undone = await api.undoWork('dues', txId);
-            onStateChange(undone);
-          }}
-        />
-      ),
+    toast.success(`${member} 단원 완납 반영 (${fmtKRW(amount)})`, {
+      action: {
+        label: '되돌리기',
+        onClick: async () => {
+          const undone = await api.undoWork('dues', txId);
+          onStateChange(undone);
+          toast.info(`${member} 단원 완납 반영을 취소했습니다.`);
+        },
+      },
     });
   };
 
   const handleIgnore = async (txId: number) => {
     const next = await api.ignoreTx('dues', [txId]);
     onStateChange(next);
-    const dismiss = showToast({
-      body: '해당 입금을 회비 대조에서 제외했습니다.',
-      type: 'info',
-      endContent: (
-        <Button
-          label="되돌리기"
-          variant="ghost"
-          size="sm"
-          onClick={async () => {
-            dismiss();
-            const undone = await api.undoWork('dues', txId);
-            onStateChange(undone);
-          }}
-        />
-      ),
+    toast.info('해당 입금을 회비 대조에서 제외했습니다.', {
+      action: {
+        label: '되돌리기',
+        onClick: async () => {
+          const undone = await api.undoWork('dues', txId);
+          onStateChange(undone);
+          toast.info('제외 처리를 되돌렸습니다.');
+        },
+      },
     });
   };
 
   const handleBulkIgnore = async (txIds: number[]) => {
     const next = await api.ignoreTx('dues', txIds);
     onStateChange(next);
-    showToast({
-      body: `외부·후원 추정 ${txIds.length}건을 일괄 회비 제외했습니다.`,
-      type: 'info',
+    toast.info(`외부·후원 추정 ${txIds.length}건을 일괄 회비 제외했습니다.`, {
+      action: {
+        label: '모두 되돌리기',
+        onClick: async () => {
+          let latest = next;
+          for (const id of txIds) {
+            latest = await api.undoWork('dues', id);
+          }
+          onStateChange(latest);
+          toast.info(`${txIds.length}건 일괄 제외를 취소했습니다.`);
+        },
+      },
     });
   };
 
@@ -506,9 +521,9 @@ export function DuesPage({
         exclude_keywords: excludeKeywords,
         auto_hide_non_roster_excluded: autoHideExt,
       });
-      showToast({ body: `${roundName}_정산결과.xlsx 저장을 시작했습니다.`, type: 'info' });
+      toast.success(`${roundName}_정산결과.xlsx 저장을 시작했습니다.`);
     } catch (err) {
-      showToast({ body: (err as Error).message, type: 'error' });
+      toast.error((err as Error).message);
     } finally {
       setExporting(false);
     }
@@ -600,12 +615,9 @@ export function DuesPage({
                         saveSheetsConfig(updated);
                         onSheetsConfigChange(updated);
                       }
-                      showToast({
-                        body: `구글 시트 '${res.sheetName}' 탭에 ${res.rowCount}명 결과를 반영했습니다.`,
-                        type: 'info',
-                      });
+                      toast.success(`구글 시트 '${res.sheetName}' 탭에 ${res.rowCount}명 결과를 반영했습니다.`);
                     } catch (err) {
-                      showToast({ body: (err as Error).message, type: 'error' });
+                      toast.error((err as Error).message);
                     } finally {
                       setSyncingSheet(false);
                     }
@@ -718,7 +730,7 @@ export function DuesPage({
                     onClick={() => {
                       setStartDate(cl.start);
                       setEndDate(cl.end);
-                      showToast({ body: `입금 인정 기간을 ${cl.start} ~ ${cl.end}로 적용했습니다.`, type: 'info' });
+                      toast.info(`입금 인정 기간을 ${cl.start} ~ ${cl.end}로 적용했습니다.`);
                     }}
                   />
                 );
@@ -766,11 +778,15 @@ export function DuesPage({
           <KpiCard
             label="대상 인원"
             value={`${s.total_members}명`}
+            numericValue={s.total_members}
+            suffix="명"
             subtext={`기간 ${startDate.slice(5)} ~ ${endDate.slice(5)}`}
           />
           <KpiCard
             label="완납"
             value={`${s.paid_count}명`}
+            numericValue={s.paid_count}
+            suffix="명"
             accent="success"
             subtext={`납부율 ${paidRate.toFixed(1)}%`}
             progress={{ value: s.paid_count, max: s.total_members, label: '납부율', variant: 'success' }}
@@ -778,6 +794,8 @@ export function DuesPage({
           <KpiCard
             label="미납"
             value={`${s.unpaid_count}명`}
+            numericValue={s.unpaid_count}
+            suffix="명"
             accent={s.unpaid_count > 0 ? 'error' : 'success'}
             subtext={s.unpaid_count > 0 ? '클릭하면 미납자만 보기 · 개인톡 안내 대상' : '전원 완납 완료'}
             onClick={() => {
@@ -788,6 +806,8 @@ export function DuesPage({
           <KpiCard
             label="확인 필요"
             value={`${s.review_count}건`}
+            numericValue={s.review_count}
+            suffix="건"
             accent={s.review_count > 0 ? 'warning' : 'default'}
             subtext={s.review_count > 0 ? '클릭하면 검토함으로 이동 · 예외·합산 입금' : '예외 없음'}
             onClick={s.review_count > 0 ? () => scrollToId('dues-review') : undefined}
@@ -795,6 +815,8 @@ export function DuesPage({
           <KpiCard
             label="총 수납액"
             value={fmtKRW(s.collected_amount)}
+            numericValue={s.collected_amount}
+            suffix="원"
             accent="accent"
             isWide={isNarrow}
             subtext={`할증 ${s.late_count}명 · 분할 ${s.split_count}명`}
@@ -907,20 +929,22 @@ export function DuesPage({
                   <Text type="supporting" color="secondary">
                     개인톡을 발송한 단원을 체크해 진행 상황을 관리하세요.
                   </Text>
-                  <Grid columns={{ minWidth: 96, max: 5 }} gap={1.5}>
-                    {result.unpaid_members.map((name) => {
-                      const key = `${roundName}__${name}`;
-                      return (
-                        <CheckboxInput
-                          key={key}
-                          label={name}
-                          value={Boolean(dmDone[key])}
-                          onChange={(checked) => setDmDone((prev) => ({ ...prev, [key]: checked }))}
-                          size="sm"
-                        />
-                      );
-                    })}
-                  </Grid>
+                  <div ref={dmGridRef}>
+                    <Grid columns={{ minWidth: 96, max: 5 }} gap={1.5}>
+                      {result.unpaid_members.map((name) => {
+                        const key = `${roundName}__${name}`;
+                        return (
+                          <CheckboxInput
+                            key={key}
+                            label={name}
+                            value={Boolean(dmDone[key])}
+                            onChange={(checked) => setDmDone((prev) => ({ ...prev, [key]: checked }))}
+                            size="sm"
+                          />
+                        );
+                      })}
+                    </Grid>
+                  </div>
                 </VStack>
               ) : (
                 <HStack gap={1.5} align="center">
@@ -949,15 +973,19 @@ export function DuesPage({
               </Grid>
 
               <Button
-                label="안내문 복사"
+                label={copiedMsg ? '안내문 복사됨 ✓' : '안내문 복사'}
                 variant="primary"
                 size="sm"
-                icon={<MessageSquareText size={14} />}
+                icon={copiedMsg ? <Check size={14} /> : <MessageSquareText size={14} />}
                 isDisabled={!reminderMsg}
                 onClick={() => {
                   navigator.clipboard
                     .writeText(reminderMsg)
-                    .then(() => showToast({ body: '개인톡 안내문을 클립보드에 복사했습니다.', type: 'info' }));
+                    .then(() => {
+                      setCopiedMsg(true);
+                      setTimeout(() => setCopiedMsg(false), 1800);
+                      toast.success('개인톡 안내문을 클립보드에 복사했습니다.');
+                    });
                 }}
               />
               <CodeBlock
@@ -968,7 +996,7 @@ export function DuesPage({
                 hasCopyButton={false}
                 isWrapped
                 width="100%"
-                onCopy={() => showToast({ body: '개인톡 안내문을 클립보드에 복사했습니다.', type: 'info' })}
+                onCopy={() => toast.success('개인톡 안내문을 클립보드에 복사했습니다.')}
               />
             </VStack>
           </Card>

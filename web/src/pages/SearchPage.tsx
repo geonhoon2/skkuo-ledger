@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import NumberFlow from '@number-flow/react';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Card } from '@astryxdesign/core/Card';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
@@ -26,16 +27,23 @@ import type { AppStatePayload, RawTxRow, SearchResponse } from '../types';
 
 interface SearchPageProps {
   appState: AppStatePayload;
+  initialQuery?: string;
 }
 
-export function SearchPage({ appState }: SearchPageProps) {
-  const [query, setQuery] = useState('');
+export function SearchPage({ appState, initialQuery }: SearchPageProps) {
+  const [query, setQuery] = useState(initialQuery ?? '');
   const [amount, setAmount] = useState(0);
   const [direction, setDirection] = useState<'all' | 'deposit' | 'withdrawal'>('all');
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<SearchResponse | null>(null);
   const [page, setPage] = useState(1);
   const pageSize = 50;
+
+  useEffect(() => {
+    if (initialQuery !== undefined && initialQuery !== '') {
+      setQuery(initialQuery);
+    }
+  }, [initialQuery]);
 
   useEffect(() => {
     if (!appState.bank.loaded) {
@@ -203,10 +211,10 @@ export function SearchPage({ appState }: SearchPageProps) {
               data && (
                 <HStack gap={3} align="center" wrap="wrap">
                   <Text type="supporting" color="secondary" hasTabularNumbers>
-                    입금 합계 <strong style={{ color: 'var(--color-text-accent)' }}>{fmtKRW(data.total_deposit)}</strong>
+                    입금 합계 <strong style={{ color: 'var(--color-text-accent)' }}><NumberFlow value={data.total_deposit} locales="ko-KR" suffix="원" /></strong>
                   </Text>
                   <Text type="supporting" color="secondary" hasTabularNumbers>
-                    지출 합계 <strong>{fmtKRW(data.total_withdrawal)}</strong>
+                    지출 합계 <strong><NumberFlow value={data.total_withdrawal} locales="ko-KR" suffix="원" /></strong>
                   </Text>
                 </HStack>
               )

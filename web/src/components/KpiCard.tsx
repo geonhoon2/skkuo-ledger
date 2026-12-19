@@ -1,4 +1,6 @@
 import type { KeyboardEvent, ReactNode } from 'react';
+import NumberFlow from '@number-flow/react';
+import { motion } from 'motion/react';
 import { Card } from '@astryxdesign/core/Card';
 import { HStack } from '@astryxdesign/core/HStack';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
@@ -9,6 +11,11 @@ import { VStack } from '@astryxdesign/core/VStack';
 export interface KpiCardProps {
   label: string;
   value: string;
+  /** 숫자를 전달하면 NumberFlow 롤링 애니메이션이 적용됩니다. */
+  numericValue?: number;
+  prefix?: string;
+  suffix?: string;
+  showSign?: boolean;
   subtext?: string;
   accent?: 'default' | 'accent' | 'success' | 'warning' | 'error';
   icon?: ReactNode;
@@ -27,6 +34,10 @@ export interface KpiCardProps {
 export function KpiCard({
   label,
   value,
+  numericValue,
+  prefix,
+  suffix,
+  showSign,
   subtext,
   accent = 'default',
   icon,
@@ -65,7 +76,17 @@ export function KpiCard({
           color={accent === 'accent' || accent === 'success' ? 'accent' : 'primary'}
           hasTabularNumbers
         >
-          {value}
+          {numericValue !== undefined ? (
+            <NumberFlow
+              value={numericValue}
+              locales="ko-KR"
+              prefix={prefix}
+              suffix={suffix}
+              format={showSign ? { signDisplay: 'exceptZero' } : undefined}
+            />
+          ) : (
+            value
+          )}
         </Text>
 
         {progress && (
@@ -87,12 +108,25 @@ export function KpiCard({
     </Card>
   );
 
-  if (!onClick && !isWide) return card;
+  if (!onClick && !isWide) {
+    return (
+      <motion.div
+        style={{ height: '100%' }}
+        whileHover={{ y: -1 }}
+        transition={{ type: 'spring', stiffness: 450, damping: 30 }}
+      >
+        {card}
+      </motion.div>
+    );
+  }
 
   return (
-    <VStack
-      height="100%"
+    <motion.div
+      whileHover={onClick ? { y: -2, scale: 1.008 } : { y: -1 }}
+      whileTap={onClick ? { scale: 0.985 } : undefined}
+      transition={{ type: 'spring', stiffness: 460, damping: 28 }}
       style={{
+        height: '100%',
         gridColumn: isWide ? '1 / -1' : undefined,
         cursor: onClick ? 'pointer' : undefined,
       }}
@@ -111,6 +145,6 @@ export function KpiCard({
       }
     >
       {card}
-    </VStack>
+    </motion.div>
   );
 }

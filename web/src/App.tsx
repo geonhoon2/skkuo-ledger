@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
+import { Toaster, toast } from 'sonner';
 import { AppShell } from '@astryxdesign/core/AppShell';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
@@ -15,12 +17,12 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { Theme } from '@astryxdesign/core/theme';
-import { ToastViewport, useToast } from '@astryxdesign/core/Toast';
 import { TopNav } from '@astryxdesign/core/TopNav';
 import { VStack } from '@astryxdesign/core/VStack';
 import {
   BarChart3,
   ClipboardCheck,
+  Command as CommandIcon,
   Database,
   FileSpreadsheet,
   Lock,
@@ -35,6 +37,7 @@ import {
 } from 'lucide-react';
 import { api } from './api';
 import { useIsNarrow } from './hooks';
+import { CommandPalette } from './components/CommandPalette';
 import { OnboardingView } from './components/OnboardingView';
 import { SheetsSyncPanel } from './components/SheetsSyncPanel';
 import {
@@ -86,7 +89,6 @@ function LedgerWorkspace({
   colorMode: 'light' | 'dark';
   onToggleColorMode: () => void;
 }) {
-  const showToast = useToast();
   const isCompactNav = useIsNarrow(1023);
   const [appState, setAppState] = useState<AppStatePayload | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('dues');
@@ -95,6 +97,8 @@ function LedgerWorkspace({
   const [uploadingBank, setUploadingBank] = useState(false);
   const [uploadingRoster, setUploadingRoster] = useState(false);
   const [sheetsConfig, setSheetsConfig] = useState<SheetsConfig>(loadSheetsConfig);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [searchSeed, setSearchSeed] = useState('');
 
   const bankInputRef = useRef<HTMLInputElement | null>(null);
   const rosterInputRef = useRef<HTMLInputElement | null>(null);
@@ -107,7 +111,7 @@ function LedgerWorkspace({
         setRosterDraft(s.roster_text_raw || '');
       })
       .catch((err) => {
-        showToast({ body: `서버 연결 실패: ${err.message}`, type: 'error' });
+        toast.error(`서버 연결 실패: ${err.message}`);
       });
   }, []);
 
@@ -129,10 +133,7 @@ function LedgerWorkspace({
         };
         saveSheetsConfig(next);
         setSheetsConfig(next);
-        showToast({
-          body: `'${res.spreadsheetTitle}' 구글 시트가 자동 연결되었습니다.`,
-          type: 'info',
-        });
+        toast.success(`'${res.spreadsheetTitle}' 구글 시트가 자동 연결되었습니다.`);
       } catch (err) {
         if (cancelled) return;
         clearPendingAutoConnectUrl();
@@ -144,10 +145,7 @@ function LedgerWorkspace({
         };
         saveSheetsConfig(fallback);
         setSheetsConfig(fallback);
-        showToast({
-          body: `구글 시트 자동 연결 실패: ${(err as Error).message}`,
-          type: 'error',
-        });
+        toast.error(`구글 시트 자동 연결 실패: ${(err as Error).message}`);
       }
     };
 
@@ -166,15 +164,26 @@ function LedgerWorkspace({
     try {
       const next = await api.setMode(mode as 'real' | 'sample');
       setAppState(next);
-      showToast({
-        body:
-          mode === 'sample'
-            ? '익명 샘플 데이터를 불러왔습니다. (2차 연주회비 프리셋 권장)'
-            : '실제 파일 업로드 모드로 전환했습니다.',
-        type: 'info',
-      });
+      toast.info(
+        mode === 'sample'
+          ? '익명 샘플 데이터를 불러왔습니다. (2차 연주회비 프리셋 권장)'
+          : '실제 파일 업로드 모드로 전환했습니다.',
+      );
     } catch (err) {
-      showToast({ body: (err as Error).message, type: 'error' });
+      toast.error((err as Error).message);
+    }
+  };
+
+  const uploadBankFile = async (file: File) => {
+    setUploadingBank(true);
+    try {
+      const next = await api.uploadBank(file);
+      setAppState(next);
+      toast.success(`${file.name} (${next.bank.count.toLocaleString('ko-KR')}건) 불러오기 완료`);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setUploadingBank(false);
     }
   };
 
@@ -182,16 +191,7 @@ function LedgerWorkspace({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    setUploadingBank(true);
-    try {
-      const next = await api.uploadBank(file);
-      setAppState(next);
-      showToast({ body: `${file.name} (${next.bank.count.toLocaleString('ko-KR')}건) 불러오기 완료`, type: 'info' });
-    } catch (err) {
-      showToast({ body: (err as Error).message, type: 'error' });
-    } finally {
-      setUploadingBank(false);
-    }
+    await uploadBankFile(file);
   };
 
   const handleRosterFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -202,9 +202,9 @@ function LedgerWorkspace({
     try {
       const next = await api.uploadRoster(file);
       setAppState(next);
-      showToast({ body: `${file.name} (단원 ${next.roster.count}명) 불러오기 완료`, type: 'info' });
+      toast.success(`${file.name} (단원 ${next.roster.count}명) 불러오기 완료`);
     } catch (err) {
-      showToast({ body: (err as Error).message, type: 'error' });
+      toast.error((err as Error).message);
     } finally {
       setUploadingRoster(false);
     }
@@ -214,23 +214,23 @@ function LedgerWorkspace({
     try {
       const next = await api.setRosterText(rosterDraft);
       setAppState(next);
-      showToast({ body: `단원 ${next.roster.count}명을 명단에 적용했습니다.`, type: 'info' });
+      toast.success(`단원 ${next.roster.count}명을 명단에 적용했습니다.`);
     } catch (err) {
-      showToast({ body: (err as Error).message, type: 'error' });
+      toast.error((err as Error).message);
     }
   };
 
   const handleResetWork = async () => {
     const next = await api.resetWork();
     setAppState(next);
-    showToast({ body: '수동 완납 반영 및 회비 제외 기록을 초기화했습니다.', type: 'info' });
+    toast.info('수동 완납 반영 및 회비 제외 기록을 초기화했습니다.');
   };
 
   const handleWipeAll = async () => {
     const next = await api.clearAllCache();
     setAppState(next);
     setRosterDraft('');
-    showToast({ body: '캐시된 모든 업로드 파일과 작업 기록을 PC에서 삭제했습니다.', type: 'info' });
+    toast.info('캐시된 모든 업로드 파일과 작업 기록을 PC에서 삭제했습니다.');
   };
 
   if (!appState) {
@@ -385,7 +385,7 @@ function LedgerWorkspace({
                       size="sm"
                       onClick={async () => {
                         setAppState(await api.deleteBank());
-                        showToast({ body: '거래내역 파일을 제거했습니다.', type: 'info' });
+                        toast.info('거래내역 파일을 제거했습니다.');
                       }}
                     />
                   )}
@@ -436,7 +436,7 @@ function LedgerWorkspace({
                       onClick={async () => {
                         setAppState(await api.deleteRoster());
                         setRosterDraft('');
-                        showToast({ body: '단원 명단을 제거했습니다.', type: 'info' });
+                        toast.info('단원 명단을 제거했습니다.');
                       }}
                     />
                   )}
@@ -590,14 +590,29 @@ function LedgerWorkspace({
           {manualTotal > 0 && (
             <Badge label={`수동 반영 ${manualTotal}건`} variant="info" />
           )}
-          <IconButton
-            label={colorMode === 'light' ? '다크 모드로 전환' : '라이트 모드로 전환'}
-            tooltip={colorMode === 'light' ? '다크 모드' : '라이트 모드'}
-            icon={colorMode === 'light' ? <Moon size={16} /> : <Sun size={16} />}
-            variant="ghost"
+          <Button
+            label={isCompactNav ? '검색' : '빠른 검색 (Ctrl+K)'}
+            variant="secondary"
             size="sm"
-            onClick={onToggleColorMode}
+            icon={<CommandIcon size={13} />}
+            onClick={() => setCmdOpen(true)}
+            tooltip="어느 화면에서든 단원·금액 검색 및 빠른 이동 (Ctrl+K / ⌘K)"
           />
+          <motion.div
+            key={colorMode}
+            initial={{ rotate: -25, opacity: 0.6 }}
+            animate={{ rotate: 0, opacity: 1 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+          >
+            <IconButton
+              label={colorMode === 'light' ? '다크 모드로 전환' : '라이트 모드로 전환'}
+              tooltip={colorMode === 'light' ? '다크 모드' : '라이트 모드'}
+              icon={colorMode === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+              variant="ghost"
+              size="sm"
+              onClick={onToggleColorMode}
+            />
+          </motion.div>
         </HStack>
       }
     />
@@ -620,6 +635,24 @@ function LedgerWorkspace({
         onChange={handleRosterFileSelect}
       />
 
+      <CommandPalette
+        open={cmdOpen}
+        onOpenChange={setCmdOpen}
+        appState={appState}
+        colorMode={colorMode}
+        manualTotal={manualTotal}
+        onNavigate={(tab) => setActiveTab(tab)}
+        onJumpToSearch={(q) => {
+          setSearchSeed(q);
+          setActiveTab('search');
+        }}
+        onToggleColorMode={onToggleColorMode}
+        onModeChange={(m) => void handleModeChange(m)}
+        onTriggerBankUpload={() => bankInputRef.current?.click()}
+        onTriggerRosterUpload={() => rosterInputRef.current?.click()}
+        onResetWork={() => void handleResetWork()}
+      />
+
       <AppShell variant="surface" topNav={topNav} sideNav={sideNav} contentPadding={4}>
         <VStack gap={4} width="100%" maxWidth={1360} style={{ marginInline: 'auto' }}>
           {!appState.bank.loaded ? (
@@ -627,45 +660,58 @@ function LedgerWorkspace({
               sampleAvailable={appState.sample_available}
               onUseSample={() => handleModeChange('sample')}
               onTriggerBankUpload={() => bankInputRef.current?.click()}
+              onDropBankFile={(file) => void uploadBankFile(file)}
             />
           ) : (
-            <>
-              <VStack gap={1}>
-                <Heading level={1} style={SERIF_STYLE}>
-                  {meta.title}
-                </Heading>
-                <Text type="supporting" color="secondary">
-                  {meta.subtitle}
-                </Text>
-              </VStack>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeTab}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
+              >
+                <VStack gap={4} width="100%">
+                  <VStack gap={1}>
+                    <Heading level={1} style={SERIF_STYLE}>
+                      {meta.title}
+                    </Heading>
+                    <Text type="supporting" color="secondary">
+                      {meta.subtitle}
+                    </Text>
+                  </VStack>
 
-              {activeTab === 'dues' && (
-                <DuesPage
-                  appState={appState}
-                  onStateChange={setAppState}
-                  onReviewCountChange={setReviewBadgeCount}
-                  sheetsConfig={sheetsConfig}
-                  onSheetsConfigChange={setSheetsConfig}
-                />
-              )}
-              {activeTab === 'music_camp' && (
-                <MusicCampPage
-                  appState={appState}
-                  onStateChange={setAppState}
-                  sheetsConfig={sheetsConfig}
-                  onSheetsConfigChange={setSheetsConfig}
-                />
-              )}
-              {activeTab === 'ledger' && (
-                <LedgerPage
-                  appState={appState}
-                  onStateChange={setAppState}
-                  sheetsConfig={sheetsConfig}
-                  onSheetsConfigChange={setSheetsConfig}
-                />
-              )}
-              {activeTab === 'search' && <SearchPage appState={appState} />}
-            </>
+                  {activeTab === 'dues' && (
+                    <DuesPage
+                      appState={appState}
+                      onStateChange={setAppState}
+                      onReviewCountChange={setReviewBadgeCount}
+                      sheetsConfig={sheetsConfig}
+                      onSheetsConfigChange={setSheetsConfig}
+                    />
+                  )}
+                  {activeTab === 'music_camp' && (
+                    <MusicCampPage
+                      appState={appState}
+                      onStateChange={setAppState}
+                      sheetsConfig={sheetsConfig}
+                      onSheetsConfigChange={setSheetsConfig}
+                    />
+                  )}
+                  {activeTab === 'ledger' && (
+                    <LedgerPage
+                      appState={appState}
+                      onStateChange={setAppState}
+                      sheetsConfig={sheetsConfig}
+                      onSheetsConfigChange={setSheetsConfig}
+                    />
+                  )}
+                  {activeTab === 'search' && (
+                    <SearchPage appState={appState} initialQuery={searchSeed} />
+                  )}
+                </VStack>
+              </motion.div>
+            </AnimatePresence>
           )}
         </VStack>
       </AppShell>
@@ -695,9 +741,11 @@ export default function App() {
   };
 
   return (
-    <Theme theme={skkuoBrandTheme} mode={colorMode}>
-      <ToastViewport />
-      <LedgerWorkspace colorMode={colorMode} onToggleColorMode={toggleMode} />
-    </Theme>
+    <MotionConfig reducedMotion="user">
+      <Theme theme={skkuoBrandTheme} mode={colorMode}>
+        <Toaster position="bottom-right" richColors closeButton theme={colorMode} />
+        <LedgerWorkspace colorMode={colorMode} onToggleColorMode={toggleMode} />
+      </Theme>
+    </MotionConfig>
   );
 }

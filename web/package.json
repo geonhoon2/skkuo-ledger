@@ -12,11 +12,16 @@
   "dependencies": {
     "@astryxdesign/core": "latest",
     "@astryxdesign/theme-matcha": "latest",
+    "@formkit/auto-animate": "^0.11.0",
+    "@number-flow/react": "^0.6.2",
     "@stylexjs/stylex": "latest",
+    "cmdk": "^1.1.1",
     "jszip": "^3.10.2",
     "lucide-react": "^0.511.0",
+    "motion": "^15.0.3",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "sonner": "^2.0.8",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

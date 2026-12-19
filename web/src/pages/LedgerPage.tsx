@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useAutoAnimate } from '@formkit/auto-animate/react';
+import NumberFlow from '@number-flow/react';
+import { toast } from 'sonner';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
@@ -24,7 +27,6 @@ import {
 } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { useToast } from '@astryxdesign/core/Toast';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import { ArrowDownLeft, ArrowUpRight, CloudUpload, Download, HeartHandshake, ReceiptText, Scale } from 'lucide-react';
@@ -48,20 +50,21 @@ interface CategoryBreakdownCardProps {
 }
 
 function CategoryBreakdownCard({ title, rows, totalAmount, barVariant }: CategoryBreakdownCardProps) {
+  const [listRef] = useAutoAnimate();
   return (
     <Card padding={4} elevation="low">
       <VStack gap={3}>
         <HStack justify="between" align="center">
           <Heading level={4}>{title}</Heading>
           <Text weight="bold" color={barVariant === 'neutral' ? 'primary' : 'accent'} hasTabularNumbers>
-            {fmtKRW(totalAmount)}
+            <NumberFlow value={totalAmount} locales="ko-KR" suffix="원" />
           </Text>
         </HStack>
 
         {rows.length === 0 ? (
           <EmptyState title="해당 기간 내역이 없습니다" isCompact />
         ) : (
-          <VStack gap={3}>
+          <div ref={listRef} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {rows.map((row) => {
               const share = Number(row['비중(%)'] ?? 0);
               return (
@@ -92,7 +95,7 @@ function CategoryBreakdownCard({ title, rows, totalAmount, barVariant }: Categor
                 </VStack>
               );
             })}
-          </VStack>
+          </div>
         )}
       </VStack>
     </Card>
@@ -137,7 +140,6 @@ export function LedgerPage({
   sheetsConfig,
   onSheetsConfigChange,
 }: LedgerPageProps) {
-  const showToast = useToast();
   const minD = appState.bank.min_date;
   const maxD = appState.bank.max_date;
 
@@ -233,9 +235,9 @@ export function LedgerPage({
         memo_prefix: memoPrefix,
         dues_rounds: duesRounds,
       });
-      showToast({ body: '수입·지출 결산 보고서(.xlsx) 저장을 시작했습니다.', type: 'info' });
+      toast.success('수입·지출 결산 보고서(.xlsx) 저장을 시작했습니다.');
     } catch (err) {
-      showToast({ body: (err as Error).message, type: 'error' });
+      toast.error((err as Error).message);
     } finally {
       setExporting(false);
     }
@@ -303,11 +305,24 @@ export function LedgerPage({
   });
   const pagedExp = sortedExp.slice((expPage - 1) * expPageSize, expPage * expPageSize);
 
-  const handleCategoryChange = async (kind: 'expense' | 'income', txId: number | undefined, nextCat: string) => {
-    if (!txId || !nextCat) return;
+  const handleCategoryChange = async (
+    kind: 'expense' | 'income',
+    txId: number | undefined,
+    nextCat: string,
+    prevCat: string,
+  ) => {
+    if (!txId || !nextCat || nextCat === prevCat) return;
     const next = await api.setCategoryOverride(kind, txId, nextCat);
     onStateChange(next);
-    showToast({ body: `분류를 '${nextCat}'(으)로 변경했습니다.`, type: 'info' });
+    toast.success(`분류를 '${nextCat}'(으)로 변경했습니다.`, {
+      action: {
+        label: '되돌리기',
+        onClick: async () => {
+          onStateChange(await api.setCategoryOverride(kind, txId, prevCat));
+          toast.info(`분류를 '${prevCat}'(으)로 복원했습니다.`);
+        },
+      },
+    });
   };
 
   const expenseCatSelectOptions = useMemo(
@@ -344,7 +359,7 @@ export function LedgerPage({
             size="sm"
             value={r.카테고리}
             options={expenseCatSelectOptions}
-            onChange={(v) => v && handleCategoryChange('expense', r.tx_id, v)}
+            onChange={(v) => v && handleCategoryChange('expense', r.tx_id, v, r.카테고리)}
           />
         ),
       },
@@ -412,7 +427,7 @@ export function LedgerPage({
             size="sm"
             value={r.카테고리}
             options={incomeCatSelectOptions}
-            onChange={(v) => v && handleCategoryChange('income', r.tx_id, v)}
+            onChange={(v) => v && handleCategoryChange('income', r.tx_id, v, r.카테고리)}
           />
         ),
       },
@@ -478,12 +493,11 @@ export function LedgerPage({
                         saveSheetsConfig(updated);
                         onSheetsConfigChange(updated);
                       }
-                      showToast({
-                        body: `구글 시트 '${res.expenseSheetName}'(${res.expenseCount}건)·'${res.donorSheetName}'(${res.donorCount}건) 업데이트 완료`,
-                        type: 'info',
-                      });
+                      toast.success(
+                        `구글 시트 '${res.expenseSheetName}'(${res.expenseCount}건)·'${res.donorSheetName}'(${res.donorCount}건) 업데이트 완료`,
+                      );
                     } catch (err) {
-                      showToast({ body: (err as Error).message, type: 'error' });
+                      toast.error((err as Error).message);
                     } finally {
                       setSyncingSheet(false);
                     }
@@ -586,6 +600,8 @@ export function LedgerPage({
           <KpiCard
             label="기간 총 수입"
             value={fmtKRW(t.total_income)}
+            numericValue={t.total_income}
+            suffix="원"
             accent="success"
             subtext={`입금 ${t.income_count.toLocaleString('ko-KR')}건`}
             icon={<ArrowDownLeft size={16} />}
@@ -593,12 +609,17 @@ export function LedgerPage({
           <KpiCard
             label="기간 총 지출"
             value={fmtKRW(t.total_expense)}
+            numericValue={t.total_expense}
+            suffix="원"
             subtext={`출금 ${t.expense_count.toLocaleString('ko-KR')}건`}
             icon={<ArrowUpRight size={16} />}
           />
           <KpiCard
             label="순증감 (수입 - 지출)"
             value={fmtKRW(t.net_diff, true)}
+            numericValue={t.net_diff}
+            suffix="원"
+            showSign
             accent={t.net_diff >= 0 ? 'accent' : 'error'}
             subtext={`${data?.start_date} ~ ${data?.end_date}`}
             icon={<Scale size={16} />}

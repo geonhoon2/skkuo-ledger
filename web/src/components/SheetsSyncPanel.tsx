@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
@@ -7,9 +8,8 @@ import { Selector } from '@astryxdesign/core/Selector';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { useToast } from '@astryxdesign/core/Toast';
 import { VStack } from '@astryxdesign/core/VStack';
-import { Cloud, CloudDownload, Copy, Link2, Unlink } from 'lucide-react';
+import { Check, Cloud, CloudDownload, Copy, Link2, Unlink } from 'lucide-react';
 import { api } from '../api';
 import {
   buildAutoConnectLink,
@@ -33,9 +33,9 @@ export function SheetsSyncPanel({
   onConfigChange,
   onAppStateChange,
 }: SheetsSyncPanelProps) {
-  const showToast = useToast();
   const [testing, setTesting] = useState(false);
   const [pulling, setPulling] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [selectedRosterSheet, setSelectedRosterSheet] = useState<string>(
     config.sheetNames[0] ?? '',
   );
@@ -63,13 +63,10 @@ export function SheetsSyncPanel({
       if (res.sheetNames.length > 0 && !res.sheetNames.includes(selectedRosterSheet)) {
         setSelectedRosterSheet(res.sheetNames[0]);
       }
-      showToast({
-        body: `'${res.spreadsheetTitle}' 연결 완료 (시트 ${res.sheetNames.length}개)`,
-        type: 'info',
-      });
+      toast.success(`'${res.spreadsheetTitle}' 연결 완료 (시트 ${res.sheetNames.length}개)`);
     } catch (err) {
       updateField({ connected: false });
-      showToast({ body: (err as Error).message, type: 'error' });
+      toast.error((err as Error).message);
     } finally {
       setTesting(false);
     }
@@ -101,15 +98,13 @@ export function SheetsSyncPanel({
       if (syncRes.hasSyncData) {
         parts.push('공유 작업상태');
       }
-      showToast({
-        body:
-          parts.length > 0
-            ? `구글 시트에서 ${parts.join(' · ')} 불러오기 완료`
-            : '시트 연결은 정상이나 불러올 명단·동기화 기록이 아직 없습니다.',
-        type: 'info',
-      });
+      if (parts.length > 0) {
+        toast.success(`구글 시트에서 ${parts.join(' · ')} 불러오기 완료`);
+      } else {
+        toast.info('시트 연결은 정상이나 불러올 명단·동기화 기록이 아직 없습니다.');
+      }
     } catch (err) {
-      showToast({ body: (err as Error).message, type: 'error' });
+      toast.error((err as Error).message);
     } finally {
       setPulling(false);
     }
@@ -118,7 +113,7 @@ export function SheetsSyncPanel({
   const handleDisconnect = () => {
     clearSheetsConfig();
     onConfigChange(defaultSheetsConfig());
-    showToast({ body: '구글 시트 연동을 해제했습니다. (로컬 전용 모드)', type: 'info' });
+    toast.info('구글 시트 연동을 해제했습니다. (로컬 전용 모드)');
   };
 
   const handleCopyAutoConnectLink = async () => {
@@ -126,15 +121,13 @@ export function SheetsSyncPanel({
     const link = buildAutoConnectLink(config.webAppUrl);
     try {
       await navigator.clipboard.writeText(link);
-      showToast({
-        body: '회계 전용 원클릭 접속 링크를 복사했습니다. 비공개 인수인계서에 붙여넣어 공유하세요.',
-        type: 'info',
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 1800);
+      toast.success('회계 전용 원클릭 접속 링크를 복사했습니다.', {
+        description: '비공개 인수인계서에 붙여넣어 공유하세요.',
       });
     } catch {
-      showToast({
-        body: '클립보드 복사에 실패했습니다. 브라우저 권한을 확인해 주세요.',
-        type: 'error',
-      });
+      toast.error('클립보드 복사에 실패했습니다. 브라우저 권한을 확인해 주세요.');
     }
   };
 
@@ -224,11 +217,11 @@ export function SheetsSyncPanel({
                 onClick={handlePull}
               />
               <Button
-                label="회계 전용 원클릭 링크 복사"
+                label={copiedLink ? '원클릭 링크 복사됨 ✓' : '회계 전용 원클릭 링크 복사'}
                 variant="ghost"
                 size="sm"
                 width="100%"
-                icon={<Copy size={13} />}
+                icon={copiedLink ? <Check size={13} /> : <Copy size={13} />}
                 onClick={handleCopyAutoConnectLink}
                 tooltip="이 링크를 클릭하면 별도 설정 없이 구글 시트가 자동 연결됩니다. 비공개 인수인계서에만 보관하세요."
               />

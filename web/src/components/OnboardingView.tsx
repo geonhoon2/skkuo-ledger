@@ -1,3 +1,5 @@
+import { useState, type DragEvent } from 'react';
+import { motion } from 'motion/react';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -13,132 +15,179 @@ interface OnboardingViewProps {
   sampleAvailable: boolean;
   onUseSample: () => void;
   onTriggerBankUpload: () => void;
+  onDropBankFile?: (file: File) => void;
 }
+
+const STEPS = [
+  {
+    token: 'STEP 1',
+    title: '거래내역 불러오기',
+    desc: '우리WON기업에서 내려받은 거래내역 엑셀(.xlsx/.xls/.csv)을 올리면 비표준 스타일 XML 오류까지 자동 보정해 파싱합니다.',
+  },
+  {
+    token: 'STEP 2',
+    title: '회비·뮤직캠프 정산 대조',
+    desc: '연주회비 차수별 정산과 뮤직캠프 개인별 차등 정산을 지원하며, 입금 집중 기간과 분할·할증 입금을 자동 탐지합니다.',
+  },
+  {
+    token: 'STEP 3',
+    title: '예외 확인 후 엑셀 저장',
+    desc: '합산 입금이나 메모 충돌만 우선순위 검토함으로 분리해 확인하고, SUM·COUNTIF 수식이 살아있는 결산 엑셀을 내려받습니다.',
+  },
+];
 
 export function OnboardingView({
   sampleAvailable,
   onUseSample,
   onTriggerBankUpload,
+  onDropBankFile,
 }: OnboardingViewProps) {
+  const [dragging, setDragging] = useState(false);
+
+  const handleDragOver = (e: DragEvent) => {
+    e.preventDefault();
+    if (!dragging) setDragging(true);
+  };
+
+  const handleDragLeave = (e: DragEvent) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setDragging(false);
+  };
+
+  const handleDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file && onDropBankFile) {
+      onDropBankFile(file);
+    }
+  };
+
   return (
     <VStack gap={5} width="100%" maxWidth={980} style={{ marginInline: 'auto' }} paddingBlock={4}>
-      <Card
-        padding={6}
-        elevation="low"
-        style={{
-          position: 'relative',
-          overflow: 'hidden',
-          borderLeft: '4px solid var(--color-icon-accent)',
-        }}
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.28, ease: 'easeOut' }}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
       >
-        <img
-          src={skkuoEmblem}
-          alt=""
-          aria-hidden="true"
+        <Card
+          padding={6}
+          elevation="low"
           style={{
-            position: 'absolute',
-            right: '-28px',
-            bottom: '-36px',
-            width: '220px',
-            height: '220px',
-            opacity: 0.06,
-            pointerEvents: 'none',
-            userSelect: 'none',
+            position: 'relative',
+            overflow: 'hidden',
+            borderLeft: '4px solid var(--color-icon-accent)',
+            outline: dragging ? '2px dashed var(--color-icon-accent)' : '2px dashed transparent',
+            outlineOffset: '-6px',
+            transition: 'outline-color 160ms ease, transform 160ms ease',
+            transform: dragging ? 'scale(1.005)' : 'scale(1)',
           }}
-        />
-        <VStack gap={4} align="center" style={{ position: 'relative' }}>
-          <VStack gap={2} align="center">
-            <img
-              src={skkuoEmblem}
-              alt="SKKUO 공식 심볼"
-              width={60}
-              height={60}
-              style={{ display: 'block', objectFit: 'contain' }}
-            />
-            <VStack gap={0.5} align="center">
-              <Text
-                weight="bold"
-                style={{
-                  fontFamily: '"Cormorant Garamond", Georgia, serif',
-                  fontSize: '1.75rem',
-                  letterSpacing: '0.14em',
-                  lineHeight: 1.1,
-                }}
-              >
-                SKKUO
-              </Text>
-              <Text
-                type="supporting"
-                color="secondary"
-                style={{
-                  fontFamily: '"Cormorant Garamond", Georgia, serif',
-                  fontSize: '0.95rem',
-                  letterSpacing: '0.04em',
-                }}
-              >
-                Sungkyunkwan University Orchestra · Official Ledger
+        >
+          <img
+            src={skkuoEmblem}
+            alt=""
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              right: '-28px',
+              bottom: '-36px',
+              width: '220px',
+              height: '220px',
+              opacity: 0.06,
+              pointerEvents: 'none',
+              userSelect: 'none',
+            }}
+          />
+          <VStack gap={4} align="center" style={{ position: 'relative' }}>
+            <VStack gap={2} align="center">
+              <motion.img
+                src={skkuoEmblem}
+                alt="SKKUO 공식 심볼"
+                width={60}
+                height={60}
+                style={{ display: 'block', objectFit: 'contain' }}
+                whileHover={{ scale: 1.06, rotate: -2 }}
+                transition={{ type: 'spring', stiffness: 360, damping: 20 }}
+              />
+              <VStack gap={0.5} align="center">
+                <Text
+                  weight="bold"
+                  style={{
+                    fontFamily: '"Cormorant Garamond", Georgia, serif',
+                    fontSize: '1.75rem',
+                    letterSpacing: '0.14em',
+                    lineHeight: 1.1,
+                  }}
+                >
+                  SKKUO
+                </Text>
+                <Text
+                  type="supporting"
+                  color="secondary"
+                  style={{
+                    fontFamily: '"Cormorant Garamond", Georgia, serif',
+                    fontSize: '0.95rem',
+                    letterSpacing: '0.04em',
+                  }}
+                >
+                  Sungkyunkwan University Orchestra · Official Ledger
+                </Text>
+              </VStack>
+            </VStack>
+
+            <VStack gap={1.5} align="center" maxWidth={580} style={{ textAlign: 'center' }}>
+              <Heading level={3}>
+                {dragging ? '여기에 놓으면 바로 불러옵니다' : '거래내역 엑셀을 올려 정산을 시작하세요'}
+              </Heading>
+              <Text type="supporting" color="secondary">
+                업로드한 파일은 외부 서버로 전송되지 않고 내 PC 메모리와 로컬 캐시에서만 처리됩니다. 파일을 이 카드에 끌어다 놓거나 익명 샘플로 바로 체험해 보세요.
               </Text>
             </VStack>
-          </VStack>
 
-          <VStack gap={1.5} align="center" maxWidth={580} style={{ textAlign: 'center' }}>
-            <Heading level={3}>
-              거래내역 엑셀을 올려 정산을 시작하세요
-            </Heading>
-            <Text type="supporting" color="secondary">
-              업로드한 파일은 외부 서버로 전송되지 않고 내 PC 메모리와 로컬 캐시에서만 처리됩니다. 실제 파일이 없다면 익명 샘플 데이터로 바로 체험해 볼 수 있습니다.
-            </Text>
-          </VStack>
-
-          <HStack gap={2} wrap="wrap" justify="center">
-            <Button
-              label="우리은행 거래내역 업로드"
-              variant="primary"
-              icon={<Upload size={16} />}
-              onClick={onTriggerBankUpload}
-            />
-            {sampleAvailable && (
+            <HStack gap={2} wrap="wrap" justify="center">
               <Button
-                label="익명 샘플 데이터로 바로 체험"
-                variant="secondary"
-                icon={<Sparkles size={16} />}
-                onClick={onUseSample}
+                label="우리은행 거래내역 업로드"
+                variant="primary"
+                icon={<Upload size={16} />}
+                onClick={onTriggerBankUpload}
               />
-            )}
-          </HStack>
-        </VStack>
-      </Card>
+              {sampleAvailable && (
+                <Button
+                  label="익명 샘플 데이터로 바로 체험"
+                  variant="secondary"
+                  icon={<Sparkles size={16} />}
+                  onClick={onUseSample}
+                />
+              )}
+            </HStack>
+          </VStack>
+        </Card>
+      </motion.div>
 
       <Grid columns={{ minWidth: 190, max: 3 }} gap={4}>
-        <Card padding={4}>
-          <VStack gap={2}>
-            <Token label="STEP 1" color="teal" size="sm" />
-            <Heading level={4}>거래내역 불러오기</Heading>
-            <Text type="supporting" color="secondary">
-              우리WON기업에서 내려받은 거래내역 엑셀(.xlsx/.xls/.csv)을 올리면 비표준 스타일 XML 오류까지 자동 보정해 파싱합니다.
-            </Text>
-          </VStack>
-        </Card>
-
-        <Card padding={4}>
-          <VStack gap={2}>
-            <Token label="STEP 2" color="teal" size="sm" />
-            <Heading level={4}>회비·뮤직캠프 정산 대조</Heading>
-            <Text type="supporting" color="secondary">
-              연주회비 차수별 정산과 뮤직캠프 개인별 차등 정산을 지원하며, 입금 집중 기간과 분할·할증 입금을 자동 탐지합니다.
-            </Text>
-          </VStack>
-        </Card>
-
-        <Card padding={4}>
-          <VStack gap={2}>
-            <Token label="STEP 3" color="teal" size="sm" />
-            <Heading level={4}>예외 확인 후 엑셀 저장</Heading>
-            <Text type="supporting" color="secondary">
-              합산 입금이나 메모 충돌만 우선순위 검토함으로 분리해 확인하고, SUM·COUNTIF 수식이 살아있는 결산 엑셀을 내려받습니다.
-            </Text>
-          </VStack>
-        </Card>
+        {STEPS.map((step, i) => (
+          <motion.div
+            key={step.token}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.24, delay: 0.06 + i * 0.06, ease: 'easeOut' }}
+            whileHover={{ y: -2 }}
+            style={{ height: '100%' }}
+          >
+            <Card padding={4}>
+              <VStack gap={2}>
+                <Token label={step.token} color="teal" size="sm" />
+                <Heading level={4}>{step.title}</Heading>
+                <Text type="supporting" color="secondary">
+                  {step.desc}
+                </Text>
+              </VStack>
+            </Card>
+          </motion.div>
+        ))}
       </Grid>
 
       <HStack gap={2} align="center" justify="center">

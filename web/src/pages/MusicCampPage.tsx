@@ -1,4 +1,5 @@
 ﻿import { useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
@@ -24,7 +25,6 @@ import {
   type TableColumn,
 } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
-import { useToast } from '@astryxdesign/core/Toast';
 import { Token } from '@astryxdesign/core/Token';
 import { Toolbar } from '@astryxdesign/core/Toolbar';
 import { VStack } from '@astryxdesign/core/VStack';
@@ -48,7 +48,6 @@ export function MusicCampPage({
   sheetsConfig,
   onSheetsConfigChange,
 }: MusicCampPageProps) {
-  const showToast = useToast();
   const minD = appState.bank.min_date;
   const maxD = appState.bank.max_date;
 
@@ -163,9 +162,9 @@ export function MusicCampPage({
     try {
       const next = await api.uploadMusicCamp(file);
       onStateChange(next);
-      showToast({ body: `${file.name} 차등 정산표를 불러왔습니다.`, type: 'info' });
+      toast.success(`${file.name} 차등 정산표를 불러왔습니다.`);
     } catch (err) {
-      showToast({ body: (err as Error).message, type: 'error' });
+      toast.error((err as Error).message);
     } finally {
       setUploading(false);
     }
@@ -175,46 +174,34 @@ export function MusicCampPage({
     const next = await api.deleteMusicCamp();
     onStateChange(next);
     setResult(null);
-    showToast({ body: '차등 정산표를 삭제했습니다.', type: 'info' });
+    toast.info('차등 정산표를 삭제했습니다.');
   };
 
   const handleManualLink = async (txId: number, member: string, amount: number) => {
     const next = await api.manualLink('mc', txId, member, amount);
     onStateChange(next);
-    const dismiss = showToast({
-      body: `${member} 단원 뮤캠 완납 반영 (${fmtKRW(amount)})`,
-      type: 'info',
-      endContent: (
-        <Button
-          label="되돌리기"
-          variant="ghost"
-          size="sm"
-          onClick={async () => {
-            dismiss();
-            onStateChange(await api.undoWork('mc', txId));
-          }}
-        />
-      ),
+    toast.success(`${member} 단원 뮤캠 완납 반영 (${fmtKRW(amount)})`, {
+      action: {
+        label: '되돌리기',
+        onClick: async () => {
+          onStateChange(await api.undoWork('mc', txId));
+          toast.info(`${member} 단원 완납 반영을 취소했습니다.`);
+        },
+      },
     });
   };
 
   const handleIgnore = async (txId: number) => {
     const next = await api.ignoreTx('mc', [txId]);
     onStateChange(next);
-    const dismiss = showToast({
-      body: '해당 입금을 뮤직캠프 정산에서 제외했습니다.',
-      type: 'info',
-      endContent: (
-        <Button
-          label="되돌리기"
-          variant="ghost"
-          size="sm"
-          onClick={async () => {
-            dismiss();
-            onStateChange(await api.undoWork('mc', txId));
-          }}
-        />
-      ),
+    toast.info('해당 입금을 뮤직캠프 정산에서 제외했습니다.', {
+      action: {
+        label: '되돌리기',
+        onClick: async () => {
+          onStateChange(await api.undoWork('mc', txId));
+          toast.info('제외 처리를 되돌렸습니다.');
+        },
+      },
     });
   };
 
@@ -228,9 +215,9 @@ export function MusicCampPage({
         start_date: startDate || minD,
         end_date: endDate || maxD,
       });
-      showToast({ body: '뮤직캠프_정산결과.xlsx 저장을 시작했습니다.', type: 'info' });
+      toast.success('뮤직캠프_정산결과.xlsx 저장을 시작했습니다.');
     } catch (err) {
-      showToast({ body: (err as Error).message, type: 'error' });
+      toast.error((err as Error).message);
     } finally {
       setExporting(false);
     }
@@ -359,9 +346,17 @@ export function MusicCampPage({
                 variant="ghost"
                 size="sm"
                 onClick={async () => {
+                  const prevOv = curOv;
                   const next = await api.setMemberOverride('mc', row.이름, null);
                   onStateChange(next);
-                  showToast({ body: `${row.이름} 단원 수동 조정을 되돌렸습니다.`, type: 'info' });
+                  toast.info(`${row.이름} 단원 수동 조정을 되돌렸습니다.`, {
+                    action: {
+                      label: '다시 적용',
+                      onClick: async () => {
+                        onStateChange(await api.setMemberOverride('mc', row.이름, prevOv));
+                      },
+                    },
+                  });
                 }}
               />
             );
@@ -376,10 +371,17 @@ export function MusicCampPage({
                 const nextStatus = isPaid ? 'unpaid' : 'paid';
                 const next = await api.setMemberOverride('mc', row.이름, nextStatus);
                 onStateChange(next);
-                showToast({
-                  body: `${row.이름} 단원을 ${nextStatus === 'paid' ? '수동 완납' : '미납'} 처리했습니다.`,
-                  type: 'info',
-                });
+                toast.success(
+                  `${row.이름} 단원을 ${nextStatus === 'paid' ? '수동 완납' : '미납'} 처리했습니다.`,
+                  {
+                    action: {
+                      label: '되돌리기',
+                      onClick: async () => {
+                        onStateChange(await api.setMemberOverride('mc', row.이름, null));
+                      },
+                    },
+                  },
+                );
               }}
             />
           );
@@ -495,12 +497,9 @@ export function MusicCampPage({
                         saveSheetsConfig(updated);
                         onSheetsConfigChange(updated);
                       }
-                      showToast({
-                        body: `구글 시트 '${res.sheetName}' 탭에 ${res.rowCount}명 뮤캠 정산 결과를 반영했습니다.`,
-                        type: 'info',
-                      });
+                      toast.success(`구글 시트 '${res.sheetName}' 탭에 ${res.rowCount}명 뮤캠 정산 결과를 반영했습니다.`);
                     } catch (err) {
-                      showToast({ body: (err as Error).message, type: 'error' });
+                      toast.error((err as Error).message);
                     } finally {
                       setSyncingSheet(false);
                     }
@@ -580,11 +579,15 @@ export function MusicCampPage({
           <KpiCard
             label="정산 인원"
             value={`${ms.total_members}명`}
+            numericValue={ms.total_members}
+            suffix="명"
             subtext={`열: ${result?.chosen_col ?? ''}`}
           />
           <KpiCard
             label="완납"
             value={`${ms.paid_count}명`}
+            numericValue={ms.paid_count}
+            suffix="명"
             accent="success"
             subtext={`납부율 ${rate.toFixed(1)}% · 반올림 ${ms.late_count}명`}
             progress={{ value: ms.paid_count, max: ms.total_members, label: '납부율', variant: 'success' }}
@@ -592,18 +595,24 @@ export function MusicCampPage({
           <KpiCard
             label="미납"
             value={`${ms.unpaid_count}명`}
+            numericValue={ms.unpaid_count}
+            suffix="명"
             accent={ms.unpaid_count > 0 ? 'error' : 'success'}
             subtext={ms.unpaid_count > 0 ? '하차·합산 여부 확인' : '전원 완납'}
           />
           <KpiCard
             label="합산·차액 검토"
             value={`${ms.review_count}건`}
+            numericValue={ms.review_count}
+            suffix="건"
             accent={ms.review_count > 0 ? 'warning' : 'default'}
             subtext="초과·유사 금액 입금"
           />
           <KpiCard
             label="총 수납액"
             value={fmtKRW(ms.collected_amount)}
+            numericValue={ms.collected_amount}
+            suffix="원"
             accent="accent"
             subtext={`총 청구액 ${fmtKRW(ms.expected_base_amount)}`}
           />
@@ -689,7 +698,7 @@ export function MusicCampPage({
                   hasCopyButton
                   isWrapped
                   width="100%"
-                  onCopy={() => showToast({ body: '개인별 안내문을 복사했습니다.', type: 'info' })}
+                  onCopy={() => toast.success('개인별 안내문을 복사했습니다.')}
                 />
               </VStack>
             ) : (
