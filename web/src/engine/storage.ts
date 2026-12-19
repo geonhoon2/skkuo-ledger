@@ -26,6 +26,8 @@ export interface PersistedMetaState {
   income_cat_overrides: Record<number, string>;
   roster_added: string[];
   roster_removed: string[];
+  roster_added_by_round: Record<string, string[]>;
+  roster_removed_by_round: Record<string, string[]>;
 }
 
 const DB_NAME = 'skkuo_ledger_local_db';
@@ -51,6 +53,8 @@ export function defaultPersistedMeta(): PersistedMetaState {
     income_cat_overrides: {},
     roster_added: [],
     roster_removed: [],
+    roster_added_by_round: {},
+    roster_removed_by_round: {},
   };
 }
 

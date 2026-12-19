@@ -426,7 +426,7 @@ export function reconcilePayments(bankTxs: BankTx[], roster: string[], config: M
         입금액: row.deposit,
         메모: row.memo,
         추정단원: unpaidCands.join(', '),
-        격리사유: `합산 입금 의심 (미납 단원의 초과금액 +${fmtComma(row.deposit - config.target_amount)}원)`,
+        격리사유: `합산 입금 의심 (1+2차 일괄납부 등 초과금액 +${fmtComma(row.deposit - config.target_amount)}원)`,
       });
       usedTxIds.add(row.tx_id);
     }

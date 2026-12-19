@@ -145,8 +145,15 @@ function getActiveBank(): { parsed: ParsedBankResult | null; filename: string } 
   };
 }
 
-function applyRosterEdits(baseMembers: string[]): string[] {
-  const removed = new Set(metaState.roster_removed ?? []);
+function applyRosterEdits(baseMembers: string[], roundName?: string): string[] {
+  const removed = new Set<string>([
+    ...(metaState.roster_removed ?? []),
+    ...(roundName ? (metaState.roster_removed_by_round?.[roundName] ?? []) : []),
+  ]);
+  const added = [
+    ...(metaState.roster_added ?? []),
+    ...(roundName ? (metaState.roster_added_by_round?.[roundName] ?? []) : []),
+  ];
   const out: string[] = [];
   const seen = new Set<string>();
   for (const m of baseMembers) {
@@ -155,7 +162,7 @@ function applyRosterEdits(baseMembers: string[]): string[] {
       out.push(m);
     }
   }
-  for (const m of metaState.roster_added ?? []) {
+  for (const m of added) {
     if (!removed.has(m) && !seen.has(m)) {
       seen.add(m);
       out.push(m);
@@ -342,6 +349,8 @@ async function buildStatePayload(): Promise<AppStatePayload> {
       income_cat_overrides: Object.fromEntries(
         Object.entries(metaState.income_cat_overrides).map(([k, v]) => [String(k), v]),
       ),
+      roster_added_by_round: { ...(metaState.roster_added_by_round ?? {}) },
+      roster_removed_by_round: { ...(metaState.roster_removed_by_round ?? {}) },
     },
   };
 }
@@ -432,6 +441,8 @@ export const api = {
     metaState.roster_sheet = parsed.selectedSheet;
     metaState.roster_added = [];
     metaState.roster_removed = [];
+    metaState.roster_added_by_round = {};
+    metaState.roster_removed_by_round = {};
     await saveFileSlot('roster', file.name, bytes);
     savePersistedMeta(metaState);
     return buildStatePayload();
@@ -444,38 +455,66 @@ export const api = {
     metaState.roster_text_raw = '';
     metaState.roster_added = [];
     metaState.roster_removed = [];
+    metaState.roster_added_by_round = {};
+    metaState.roster_removed_by_round = {};
     await deleteFileSlot('roster');
     savePersistedMeta(metaState);
     return buildStatePayload();
   },
 
-  addRosterMembers: async (rawInput: string): Promise<AppStatePayload> => {
+  addRosterMembers: async (rawInput: string, roundName?: string): Promise<AppStatePayload> => {
     await ensureInitialized();
     const names = rawInput
       .split(/[\n,\t]+/)
       .map((s) => s.trim())
       .filter(Boolean);
     if (names.length === 0) return buildStatePayload();
-    const removedSet = new Set(metaState.roster_removed ?? []);
-    const addedSet = new Set(metaState.roster_added ?? []);
-    for (const n of names) {
-      removedSet.delete(n);
-      addedSet.add(n);
+
+    if (roundName) {
+      metaState.roster_added_by_round = metaState.roster_added_by_round ?? {};
+      metaState.roster_removed_by_round = metaState.roster_removed_by_round ?? {};
+      const removedSet = new Set(metaState.roster_removed_by_round[roundName] ?? []);
+      const addedSet = new Set(metaState.roster_added_by_round[roundName] ?? []);
+      for (const n of names) {
+        removedSet.delete(n);
+        addedSet.add(n);
+      }
+      metaState.roster_removed_by_round[roundName] = Array.from(removedSet);
+      metaState.roster_added_by_round[roundName] = Array.from(addedSet);
+    } else {
+      const removedSet = new Set(metaState.roster_removed ?? []);
+      const addedSet = new Set(metaState.roster_added ?? []);
+      for (const n of names) {
+        removedSet.delete(n);
+        addedSet.add(n);
+      }
+      metaState.roster_removed = Array.from(removedSet);
+      metaState.roster_added = Array.from(addedSet);
     }
-    metaState.roster_removed = Array.from(removedSet);
-    metaState.roster_added = Array.from(addedSet);
     savePersistedMeta(metaState);
     return buildStatePayload();
   },
 
-  removeRosterMember: async (name: string): Promise<AppStatePayload> => {
+  removeRosterMember: async (name: string, roundName?: string): Promise<AppStatePayload> => {
     await ensureInitialized();
     const clean = name.trim();
     if (!clean) return buildStatePayload();
-    metaState.roster_added = (metaState.roster_added ?? []).filter((m) => m !== clean);
-    const removedSet = new Set(metaState.roster_removed ?? []);
-    removedSet.add(clean);
-    metaState.roster_removed = Array.from(removedSet);
+
+    if (roundName) {
+      metaState.roster_added_by_round = metaState.roster_added_by_round ?? {};
+      metaState.roster_removed_by_round = metaState.roster_removed_by_round ?? {};
+      metaState.roster_added_by_round[roundName] = (metaState.roster_added_by_round[roundName] ?? []).filter(
+        (m) => m !== clean,
+      );
+      const removedSet = new Set(metaState.roster_removed_by_round[roundName] ?? []);
+      removedSet.add(clean);
+      metaState.roster_removed_by_round[roundName] = Array.from(removedSet);
+    } else {
+      metaState.roster_added = (metaState.roster_added ?? []).filter((m) => m !== clean);
+      const removedSet = new Set(metaState.roster_removed ?? []);
+      removedSet.add(clean);
+      metaState.roster_removed = Array.from(removedSet);
+    }
     savePersistedMeta(metaState);
     return buildStatePayload();
   },
@@ -562,6 +601,8 @@ export const api = {
     metaState.mc_member_overrides = {};
     metaState.expense_cat_overrides = {};
     metaState.income_cat_overrides = {};
+    metaState.roster_added_by_round = {};
+    metaState.roster_removed_by_round = {};
     savePersistedMeta(metaState);
     return buildStatePayload();
   },
@@ -645,6 +686,8 @@ export const api = {
       metaState.mc_member_overrides = { ...(ws.mc_member_overrides ?? {}) };
       metaState.expense_cat_overrides = toNumStr(ws.expense_cat_overrides);
       metaState.income_cat_overrides = toNumStr(ws.income_cat_overrides);
+      metaState.roster_added_by_round = { ...(ws.roster_added_by_round ?? {}) };
+      metaState.roster_removed_by_round = { ...(ws.roster_removed_by_round ?? {}) };
     }
     savePersistedMeta(metaState);
     return buildStatePayload();
@@ -663,7 +706,8 @@ export const api = {
     await ensureInitialized();
     const { parsed: bankParsed } = getActiveBank();
     if (!bankParsed) throw new Error('거래내역 엑셀을 먼저 불러와 주세요.');
-    const { members: roster } = await getActiveRoster();
+    const { members: baseRoster } = await getActiveRoster();
+    const roster = applyRosterEdits(baseRoster, payload.round_name);
     if (roster.length === 0) throw new Error('단원 명단을 먼저 불러와 주세요.');
 
     const startDate = payload.start_date || bankParsed.meta.min_date;

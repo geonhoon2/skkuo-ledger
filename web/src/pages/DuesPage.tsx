@@ -417,18 +417,18 @@ export function DuesPage({
           const removeBtn = (
             <IconButton
               label={`${row.이름} 명단에서 제외`}
-              tooltip="명단에서 삭제"
+              tooltip={`${roundName} 명단에서만 삭제`}
               icon={<UserMinus size={14} />}
               variant="ghost"
               size="sm"
               onClick={async () => {
-                const next = await api.removeRosterMember(row.이름);
+                const next = await api.removeRosterMember(row.이름, roundName);
                 onStateChange(next);
-                toast.info(`'${row.이름}'을(를) 단원 명단에서 제외했습니다.`, {
+                toast.info(`'${row.이름}'을(를) [${roundName}] 명단에서 제외했습니다. (다른 차수 유지)`, {
                   action: {
                     label: '되돌리기',
                     onClick: async () => {
-                      onStateChange(await api.addRosterMembers(row.이름));
+                      onStateChange(await api.addRosterMembers(row.이름, roundName));
                     },
                   },
                 });
@@ -913,10 +913,10 @@ export function DuesPage({
                       onClick={async () => {
                         const raw = newMemberInput.trim();
                         if (!raw) return;
-                        const next = await api.addRosterMembers(raw);
+                        const next = await api.addRosterMembers(raw, roundName);
                         onStateChange(next);
                         setNewMemberInput('');
-                        toast.success(`단원 명단에 추가했습니다. (현재 ${next.roster.count}명)`);
+                        toast.success(`[${roundName}] 명단에 추가했습니다. (다른 차수에는 영향 없음)`);
                       }}
                     />
                   </HStack>

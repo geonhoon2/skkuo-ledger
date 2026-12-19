@@ -38,6 +38,8 @@ export interface WorkState {
   mc_member_overrides?: Record<string, 'paid' | 'unpaid'>;
   expense_cat_overrides?: Record<string, string>;
   income_cat_overrides?: Record<string, string>;
+  roster_added_by_round?: Record<string, string[]>;
+  roster_removed_by_round?: Record<string, string[]>;
 }
 
 export interface AppStatePayload {
