@@ -15,6 +15,7 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Spinner } from '@astryxdesign/core/Spinner';
 import {
@@ -28,8 +29,9 @@ import {
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Token } from '@astryxdesign/core/Token';
+import { Toolbar } from '@astryxdesign/core/Toolbar';
 import { VStack } from '@astryxdesign/core/VStack';
-import { ArrowDownLeft, ArrowUpRight, CloudUpload, Download, HeartHandshake, ReceiptText, Scale } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, CloudUpload, Download, Scale, SlidersHorizontal } from 'lucide-react';
 import { api, asIsoDate, fmtKRW } from '../api';
 import { KpiCard } from '../components/KpiCard';
 import { EXPENSE_CATEGORY_OPTIONS, INCOME_CATEGORY_OPTIONS } from '../engine/ledger';
@@ -152,6 +154,7 @@ export function LedgerPage({
   const [syncingSheet, setSyncingSheet] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [data, setData] = useState<LedgerResponse | null>(null);
+  const [detailTab, setDetailTab] = useState<'donors' | 'expense' | 'income'>('expense');
   const [expPage, setExpPage] = useState(1);
   const [incPage, setIncPage] = useState(1);
 
@@ -547,19 +550,27 @@ export function LedgerPage({
 
           <Divider />
 
-          <VStack gap={2}>
-            <HStack justify="between" align="center" wrap="wrap" gap={2}>
-              <Text type="label" weight="semibold">
-                차수별 연주회비 기준 금액
-              </Text>
+          <Collapsible
+            defaultIsOpen={false}
+            trigger={
+              <HStack gap={1.5} align="center" wrap="wrap">
+                <SlidersHorizontal size={14} />
+                <Text type="label" weight="semibold">
+                  차수별 연주회비 기준 금액
+                </Text>
+                <Text type="supporting" color="secondary" hasTabularNumbers>
+                  ({duesRounds.map((r) => `${r.label.slice(0, 2)} ${fmtKRW(r.amount)}`).join(' · ')})
+                </Text>
+              </HStack>
+            }
+          >
+            <VStack gap={2} paddingBlockStart={3}>
               <Text type="supporting" color="secondary">
                 입력한 차수 금액(할증 포함) 외 단원 입금은 자동으로 ‘뒤풀이/기타 입금’으로 분류됩니다. (미사용 차수는 0원)
               </Text>
-            </HStack>
-            <Grid columns={{ minWidth: 210, max: 3 }} gap={3}>
-              {duesRounds.map((round, idx) => (
-                <Card key={round.label} padding={3} variant="muted">
-                  <VStack gap={2}>
+              <Grid columns={{ minWidth: 210, max: 3 }} gap={4}>
+                {duesRounds.map((round, idx) => (
+                  <VStack key={round.label} gap={1.5}>
                     <Text type="label" weight="semibold">
                       {round.label}
                     </Text>
@@ -586,10 +597,10 @@ export function LedgerPage({
                       />
                     </HStack>
                   </VStack>
-                </Card>
-              ))}
-            </Grid>
-          </VStack>
+                ))}
+              </Grid>
+            </VStack>
+          </Collapsible>
         </VStack>
       </Card>
 
@@ -644,50 +655,46 @@ export function LedgerPage({
         </Grid>
       )}
 
+      {/* 통합 상세 내역 (3개 분리 카드 → 단일 탭 카드로 단순화) */}
       {data && (
-        <Card padding={4} elevation="low">
-          <Collapsible
-            defaultIsOpen={false}
-            trigger={
-              <HStack gap={2} align="center" wrap="wrap">
-                <HeartHandshake size={17} />
-                <Heading level={4}>OB·외부 후원금 명단</Heading>
-                <Badge label={`${data.totals.donor_count}건 · ${fmtKRW(data.totals.donor_total)}`} variant="success" />
-                {data.totals.donor_unlabeled_count > 0 && (
-                  <Token label={`미표기 OB 추정 ${data.totals.donor_unlabeled_count}건 포함`} color="orange" size="sm" />
-                )}
-              </HStack>
-            }
-          >
-            <VStack gap={3} paddingBlockStart={3}>
-              <Divider />
-              <Table<IncomeDetailRow>
-                data={data.donors}
-                columns={donorColumns}
-                idKey={(r) => `${r.거래일시}_${r.기재내용}_${r.입금액}`}
-                density="compact"
-                hasHover
-                emptyState={<EmptyState title="해당 기간 후원금 내역이 없습니다" isCompact />}
-              />
-            </VStack>
-          </Collapsible>
-        </Card>
-      )}
+        <Card padding={0} elevation="low">
+          <VStack gap={0}>
+            <Toolbar
+              label="결산 상세 내역 전환"
+              size="sm"
+              dividers={['bottom']}
+              startContent={
+                <HStack gap={2} align="center" wrap="wrap">
+                  <Heading level={4}>상세 내역</Heading>
+                  <SegmentedControl
+                    label="상세 내역 종류"
+                    value={detailTab}
+                    onChange={(v) => setDetailTab(v as typeof detailTab)}
+                    size="sm"
+                  >
+                    <SegmentedControlItem value="expense" label={`지출 (${data.expense_detail.length})`} />
+                    <SegmentedControlItem value="income" label={`수입 (${data.income_detail.length})`} />
+                    <SegmentedControlItem value="donors" label={`후원금 (${data.totals.donor_count})`} />
+                  </SegmentedControl>
+                </HStack>
+              }
+              endContent={
+                detailTab === 'donors' ? (
+                  <HStack gap={1.5} align="center">
+                    <Badge label={fmtKRW(data.totals.donor_total)} variant="success" />
+                    {data.totals.donor_unlabeled_count > 0 && (
+                      <Token label={`미표기 추정 ${data.totals.donor_unlabeled_count}건`} color="orange" size="sm" />
+                    )}
+                  </HStack>
+                ) : (
+                  <Text type="supporting" color="secondary">
+                    카테고리 열 클릭으로 1클릭 수정
+                  </Text>
+                )
+              }
+            />
 
-      {data && (
-        <Card padding={4} elevation="low">
-          <Collapsible
-            defaultIsOpen={false}
-            trigger={
-              <HStack gap={2} align="center">
-                <ReceiptText size={17} />
-                <Heading level={4}>지출 상세 내역 전체 보기 (카테고리 클릭 수정)</Heading>
-                <Badge label={`${data.expense_detail.length}건`} variant="neutral" />
-              </HStack>
-            }
-          >
-            <VStack gap={3} paddingBlockStart={3}>
-              <Divider />
+            {detailTab === 'expense' && (
               <Table<ExpenseDetailRow & { _idx: number }>
                 data={pagedExp}
                 columns={expColumns}
@@ -697,25 +704,9 @@ export function LedgerPage({
                 plugins={{ sort: expSortPlugin, pagination: expPagPlugin }}
                 emptyState={<EmptyState title="지출 내역이 없습니다" isCompact />}
               />
-            </VStack>
-          </Collapsible>
-        </Card>
-      )}
+            )}
 
-      {data && (
-        <Card padding={4} elevation="low">
-          <Collapsible
-            defaultIsOpen={false}
-            trigger={
-              <HStack gap={2} align="center">
-                <ArrowDownLeft size={17} />
-                <Heading level={4}>수입 상세 내역 전체 보기 (카테고리 클릭 수정)</Heading>
-                <Badge label={`${data.income_detail.length}건`} variant="success" />
-              </HStack>
-            }
-          >
-            <VStack gap={3} paddingBlockStart={3}>
-              <Divider />
+            {detailTab === 'income' && (
               <Table<IncomeDetailRow & { _idx: number }>
                 data={pagedInc}
                 columns={incColumns}
@@ -725,8 +716,19 @@ export function LedgerPage({
                 plugins={{ sort: incSortPlugin, pagination: incPagPlugin }}
                 emptyState={<EmptyState title="수입 내역이 없습니다" isCompact />}
               />
-            </VStack>
-          </Collapsible>
+            )}
+
+            {detailTab === 'donors' && (
+              <Table<IncomeDetailRow>
+                data={data.donors}
+                columns={donorColumns}
+                idKey={(r) => `${r.거래일시}_${r.기재내용}_${r.입금액}`}
+                density="compact"
+                hasHover
+                emptyState={<EmptyState title="해당 기간 후원금 내역이 없습니다" isCompact />}
+              />
+            )}
+          </VStack>
         </Card>
       )}
     </VStack>

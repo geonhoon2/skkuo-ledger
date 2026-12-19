@@ -5,7 +5,9 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { CodeBlock } from '@astryxdesign/core/CodeBlock';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { DateInput } from '@astryxdesign/core/DateInput';
+import { Divider } from '@astryxdesign/core/Divider';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { FileInput } from '@astryxdesign/core/FileInput';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -28,7 +30,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { Toolbar } from '@astryxdesign/core/Toolbar';
 import { VStack } from '@astryxdesign/core/VStack';
-import { CheckCircle2, CloudUpload, Download, FileSpreadsheet, Trash2 } from 'lucide-react';
+import { CheckCircle2, CloudUpload, Download, FileSpreadsheet, MessageSquareText, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { api, asIsoDate, fmtKRW } from '../api';
 import { KpiCard } from '../components/KpiCard';
 import { ReviewQueue } from '../components/ReviewQueue';
@@ -518,57 +520,74 @@ export function MusicCampPage({
             </HStack>
           </HStack>
 
-          <Grid columns={{ minWidth: 165, max: 5 }} gap={3}>
-            <Selector
-              label="정산 시트"
-              options={(result?.sheets ?? appState.music_camp.sheets).map((s) => ({ value: s, label: s }))}
-              value={sheetName ?? undefined}
-              onChange={(v) => {
-                setSheetName(v);
-                setAmountCol(null);
-              }}
-              size="sm"
-            />
-            <Selector
-              label="청구 금액 열"
-              options={(result?.amount_cols ?? appState.music_camp.amount_cols).map((c) => ({
-                value: c,
-                label: c,
-              }))}
-              value={amountCol ?? undefined}
-              onChange={(v) => setAmountCol(v)}
-              size="sm"
-            />
-            <NumberInput
-              label="반올림 허용"
-              value={tolerance}
-              onChange={(v) => setTolerance(Math.max(0, v))}
-              min={0}
-              step={100}
-              units="원"
-              isIntegerOnly
-              size="sm"
-              labelTooltip="28,515원을 29,000원으로 올려 보낸 소액 반올림 입금을 자동 완납으로 인정합니다."
-            />
-            <DateInput
-              label="시작일"
-              value={asIsoDate(startDate)}
-              onChange={(v) => v && setStartDate(v)}
-              min={asIsoDate(minD)}
-              max={asIsoDate(maxD)}
-              format="system_date"
-              size="sm"
-            />
-            <DateInput
-              label="종료일"
-              value={asIsoDate(endDate)}
-              onChange={(v) => v && setEndDate(v)}
-              min={asIsoDate(minD)}
-              max={asIsoDate(maxD)}
-              format="system_date"
-              size="sm"
-            />
-          </Grid>
+          <Collapsible
+            defaultIsOpen={false}
+            trigger={
+              <HStack gap={1.5} align="center" wrap="wrap">
+                <SlidersHorizontal size={14} />
+                <Text type="label" weight="semibold" hasTabularNumbers>
+                  열: {result?.chosen_col ?? amountCol ?? '자동'} · 허용 {fmtKRW(tolerance)} · {startDate.slice(5)} ~ {endDate.slice(5)}
+                </Text>
+                <Text type="supporting" color="secondary">
+                  (시트·금액열·기간 상세 설정)
+                </Text>
+              </HStack>
+            }
+          >
+            <VStack paddingBlockStart={3}>
+              <Grid columns={{ minWidth: 165, max: 5 }} gap={3}>
+                <Selector
+                  label="정산 시트"
+                  options={(result?.sheets ?? appState.music_camp.sheets).map((s) => ({ value: s, label: s }))}
+                  value={sheetName ?? undefined}
+                  onChange={(v) => {
+                    setSheetName(v);
+                    setAmountCol(null);
+                  }}
+                  size="sm"
+                />
+                <Selector
+                  label="청구 금액 열"
+                  options={(result?.amount_cols ?? appState.music_camp.amount_cols).map((c) => ({
+                    value: c,
+                    label: c,
+                  }))}
+                  value={amountCol ?? undefined}
+                  onChange={(v) => setAmountCol(v)}
+                  size="sm"
+                />
+                <NumberInput
+                  label="반올림 허용"
+                  value={tolerance}
+                  onChange={(v) => setTolerance(Math.max(0, v))}
+                  min={0}
+                  step={100}
+                  units="원"
+                  isIntegerOnly
+                  size="sm"
+                  labelTooltip="28,515원을 29,000원으로 올려 보낸 소액 반올림 입금을 자동 완납으로 인정합니다."
+                />
+                <DateInput
+                  label="시작일"
+                  value={asIsoDate(startDate)}
+                  onChange={(v) => v && setStartDate(v)}
+                  min={asIsoDate(minD)}
+                  max={asIsoDate(maxD)}
+                  format="system_date"
+                  size="sm"
+                />
+                <DateInput
+                  label="종료일"
+                  value={asIsoDate(endDate)}
+                  onChange={(v) => v && setEndDate(v)}
+                  min={asIsoDate(minD)}
+                  max={asIsoDate(maxD)}
+                  format="system_date"
+                  size="sm"
+                />
+              </Grid>
+            </VStack>
+          </Collapsible>
         </VStack>
       </Card>
 
@@ -673,43 +692,62 @@ export function MusicCampPage({
 
       {result && (
         <Card padding={4} elevation="low">
-          <VStack gap={3}>
-            <Heading level={4}>미납자 개인별 청구 안내문</Heading>
-            {result.unpaid_members.length > 0 ? (
-              <VStack gap={3}>
-                <HStack gap={3} align="end" wrap="wrap">
-                  <Selector
-                    label="안내할 단원 선택 (개인 청구액 자동 반영)"
-                    options={result.unpaid_members.map((u) => ({
-                      value: u,
-                      label: `${u} (${fmtKRW(result.member_targets[u])})`,
-                    }))}
-                    value={pickedUnpaid ?? undefined}
-                    onChange={(v) => setPickedUnpaid(v)}
-                    size="sm"
-                    width={280}
+          <Collapsible
+            defaultIsOpen={false}
+            trigger={
+              <HStack justify="between" align="center" width="100%" gap={2} wrap="wrap">
+                <HStack gap={2} align="center">
+                  <MessageSquareText size={17} />
+                  <Heading level={4}>미납자 개인별 청구 안내문</Heading>
+                  <Badge
+                    label={result.unpaid_members.length > 0 ? `미납 ${result.unpaid_members.length}명` : '전원 완납'}
+                    variant={result.unpaid_members.length > 0 ? 'warning' : 'success'}
                   />
                 </HStack>
-                <CodeBlock
-                  code={dmMessage}
-                  title={pickedUnpaid ? `${pickedUnpaid} 단원 개인톡 안내문` : '안내문'}
-                  language="plaintext"
-                  hasLanguageLabel={false}
-                  hasCopyButton
-                  isWrapped
-                  width="100%"
-                  onCopy={() => toast.success('개인별 안내문을 복사했습니다.')}
-                />
-              </VStack>
-            ) : (
-              <HStack gap={1.5} align="center">
-                <CheckCircle2 size={16} />
-                <Text color="accent" weight="medium">
-                  전원 완납되었습니다.
+                <Text type="supporting" color="secondary">
+                  클릭해 개인별 금액 안내문 복사
                 </Text>
               </HStack>
-            )}
-          </VStack>
+            }
+          >
+            <VStack gap={3} paddingBlockStart={3}>
+              <Divider />
+              {result.unpaid_members.length > 0 ? (
+                <VStack gap={3}>
+                  <HStack gap={3} align="end" wrap="wrap">
+                    <Selector
+                      label="안내할 단원 선택 (개인 청구액 자동 반영)"
+                      options={result.unpaid_members.map((u) => ({
+                        value: u,
+                        label: `${u} (${fmtKRW(result.member_targets[u])})`,
+                      }))}
+                      value={pickedUnpaid ?? undefined}
+                      onChange={(v) => setPickedUnpaid(v)}
+                      size="sm"
+                      width={280}
+                    />
+                  </HStack>
+                  <CodeBlock
+                    code={dmMessage}
+                    title={pickedUnpaid ? `${pickedUnpaid} 단원 개인톡 안내문` : '안내문'}
+                    language="plaintext"
+                    hasLanguageLabel={false}
+                    hasCopyButton
+                    isWrapped
+                    width="100%"
+                    onCopy={() => toast.success('개인별 안내문을 복사했습니다.')}
+                  />
+                </VStack>
+              ) : (
+                <HStack gap={1.5} align="center">
+                  <CheckCircle2 size={16} />
+                  <Text color="accent" weight="medium">
+                    전원 완납되었습니다.
+                  </Text>
+                </HStack>
+              )}
+            </VStack>
+          </Collapsible>
         </Card>
       )}
     </VStack>

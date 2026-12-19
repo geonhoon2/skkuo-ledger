@@ -118,7 +118,7 @@ function ReviewItemRow({
           <HStack gap={1.5} align="center">
             <Button
               label="완납 반영"
-              variant="primary"
+              variant="secondary"
               size="sm"
               icon={<Check size={14} />}
               isDisabled={!selectedMember || busy}
@@ -127,7 +127,7 @@ function ReviewItemRow({
             />
             <Button
               label={ignoreLabel}
-              variant="secondary"
+              variant="ghost"
               size="sm"
               icon={<EyeOff size={14} />}
               isDisabled={busy}

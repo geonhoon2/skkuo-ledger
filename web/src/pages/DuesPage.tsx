@@ -645,126 +645,114 @@ export function DuesPage({
                   {roundName} · 기준 {fmtKRW(targetAmount)} · {startDate.slice(5)} ~ {endDate.slice(5)}
                 </Text>
                 <Text type="supporting" color="secondary">
-                  (금액·할증·기간 상세 수정)
-                </Text>
-              </HStack>
-            }
-          >
-          <VStack paddingBlockStart={3}>
-          <Grid columns={{ minWidth: 160, max: 6 }} gap={3}>
-            <TextInput
-              label="정산 항목명"
-              value={roundName}
-              onChange={(v) => setRoundName(v)}
-              size="sm"
-            />
-            <NumberInput
-              label="기준 금액"
-              value={targetAmount}
-              onChange={handleTargetAmountChange}
-              min={0}
-              step={1000}
-              units="원"
-              isIntegerOnly
-              size="sm"
-            />
-            <NumberInput
-              label="할증 금액 (기본 10%)"
-              value={surchargeAmount}
-              onChange={(v) => setSurchargeAmount(Math.max(0, v))}
-              min={0}
-              step={100}
-              units="원"
-              isIntegerOnly
-              size="sm"
-            />
-            <NumberInput
-              label="반올림 허용"
-              value={tolerance}
-              onChange={(v) => setTolerance(Math.max(0, v))}
-              min={0}
-              step={100}
-              units="원"
-              isIntegerOnly
-              size="sm"
-              labelTooltip="100원·1,000원 단위로 올려 보낸 차액을 허용할 때 사용합니다. 연주회비는 0원을 권장합니다."
-            />
-            <DateInput
-              label="시작일"
-              value={asIsoDate(startDate)}
-              onChange={(v) => v && setStartDate(v)}
-              min={asIsoDate(minD)}
-              max={asIsoDate(maxD)}
-              format="system_date"
-              size="sm"
-            />
-            <DateInput
-              label="종료일"
-              value={asIsoDate(endDate)}
-              onChange={(v) => v && setEndDate(v)}
-              min={asIsoDate(minD)}
-              max={asIsoDate(maxD)}
-              format="system_date"
-              size="sm"
-            />
-          </Grid>
-          </VStack>
-          </Collapsible>
-
-          {result && result.clusters.length > 0 && (
-            <HStack gap={2} align="center" wrap="wrap">
-              <HStack gap={1} align="center">
-                <CalendarRange size={14} />
-                <Text type="supporting" color="secondary" weight="medium">
-                  입금 집중 기간 자동 감지 (클릭해 적용):
-                </Text>
-              </HStack>
-              {result.clusters.slice(0, 5).map((cl) => {
-                const isActive = startDate === cl.start && endDate === cl.end;
-                return (
-                  <Token
-                    key={`${cl.start}_${cl.end}`}
-                    label={cl.label}
-                    color={isActive ? 'green' : 'default'}
-                    size="sm"
-                    onClick={() => {
-                      setStartDate(cl.start);
-                      setEndDate(cl.end);
-                      toast.info(`입금 인정 기간을 ${cl.start} ~ ${cl.end}로 적용했습니다.`);
-                    }}
-                  />
-                );
-              })}
-            </HStack>
-          )}
-
-          <Divider />
-
-          <Collapsible
-            defaultIsOpen={false}
-            trigger={
-              <HStack gap={1.5} align="center">
-                <SlidersHorizontal size={14} />
-                <Text type="label" color="secondary">
-                  제외 키워드 및 외부 후원 필터 설정
+                  (금액·기간·필터 상세 설정)
                 </Text>
               </HStack>
             }
           >
             <VStack gap={3} paddingBlockStart={3}>
-              <TextInput
-                label="제외 키워드 (쉼표 구분)"
-                description="기재내용이나 메모에 아래 키워드가 감지되면 자동 확정하지 않고 검토함으로 분리합니다."
-                value={kwText}
-                onChange={(v) => setKwText(v)}
-                size="sm"
-              />
-              <Switch
-                label="명단에 없고 제외 키워드('후원', '뮤캠' 등)가 포함된 외부 거래는 검토함에서 숨김"
-                value={autoHideExt}
-                onChange={(checked) => setAutoHideExt(checked)}
-                size="sm"
-              />
+              <Grid columns={{ minWidth: 160, max: 6 }} gap={3}>
+                <TextInput
+                  label="정산 항목명"
+                  value={roundName}
+                  onChange={(v) => setRoundName(v)}
+                  size="sm"
+                />
+                <NumberInput
+                  label="기준 금액"
+                  value={targetAmount}
+                  onChange={handleTargetAmountChange}
+                  min={0}
+                  step={1000}
+                  units="원"
+                  isIntegerOnly
+                  size="sm"
+                />
+                <NumberInput
+                  label="할증 금액 (기본 10%)"
+                  value={surchargeAmount}
+                  onChange={(v) => setSurchargeAmount(Math.max(0, v))}
+                  min={0}
+                  step={100}
+                  units="원"
+                  isIntegerOnly
+                  size="sm"
+                />
+                <NumberInput
+                  label="반올림 허용"
+                  value={tolerance}
+                  onChange={(v) => setTolerance(Math.max(0, v))}
+                  min={0}
+                  step={100}
+                  units="원"
+                  isIntegerOnly
+                  size="sm"
+                  labelTooltip="100원·1,000원 단위로 올려 보낸 차액을 허용할 때 사용합니다. 연주회비는 0원을 권장합니다."
+                />
+                <DateInput
+                  label="시작일"
+                  value={asIsoDate(startDate)}
+                  onChange={(v) => v && setStartDate(v)}
+                  min={asIsoDate(minD)}
+                  max={asIsoDate(maxD)}
+                  format="system_date"
+                  size="sm"
+                />
+                <DateInput
+                  label="종료일"
+                  value={asIsoDate(endDate)}
+                  onChange={(v) => v && setEndDate(v)}
+                  min={asIsoDate(minD)}
+                  max={asIsoDate(maxD)}
+                  format="system_date"
+                  size="sm"
+                />
+              </Grid>
+
+              {result && result.clusters.length > 0 && (
+                <HStack gap={2} align="center" wrap="wrap">
+                  <HStack gap={1} align="center">
+                    <CalendarRange size={14} />
+                    <Text type="supporting" color="secondary" weight="medium">
+                      입금 집중 기간 자동 감지:
+                    </Text>
+                  </HStack>
+                  {result.clusters.slice(0, 5).map((cl) => {
+                    const isActive = startDate === cl.start && endDate === cl.end;
+                    return (
+                      <Token
+                        key={`${cl.start}_${cl.end}`}
+                        label={cl.label}
+                        color={isActive ? 'green' : 'default'}
+                        size="sm"
+                        onClick={() => {
+                          setStartDate(cl.start);
+                          setEndDate(cl.end);
+                          toast.info(`입금 인정 기간을 ${cl.start} ~ ${cl.end}로 적용했습니다.`);
+                        }}
+                      />
+                    );
+                  })}
+                </HStack>
+              )}
+
+              <Divider />
+
+              <VStack gap={2}>
+                <TextInput
+                  label="제외 키워드 (쉼표 구분)"
+                  description="기재내용이나 메모에 아래 키워드가 감지되면 자동 확정하지 않고 검토함으로 분리합니다."
+                  value={kwText}
+                  onChange={(v) => setKwText(v)}
+                  size="sm"
+                />
+                <Switch
+                  label="명단에 없고 제외 키워드('후원', '뮤캠' 등)가 포함된 외부 거래는 검토함에서 숨김"
+                  value={autoHideExt}
+                  onChange={(checked) => setAutoHideExt(checked)}
+                  size="sm"
+                />
+              </VStack>
             </VStack>
           </Collapsible>
         </VStack>
@@ -904,33 +892,40 @@ export function DuesPage({
         </VStack>
       )}
 
-      {/* 하단 2단: 미납자 개인톡 안내문 + 결산 엑셀 저장 */}
+      {/* 하단: 미납자 개인톡 안내문 (필요 시 펼치기 — 중복 엑셀 카드 제거로 단일 Primary CTA 유지) */}
       {result && (
-        <Grid columns={{ minWidth: 320, max: 2 }} gap={4}>
-          <Card padding={4} elevation="low">
-            <VStack gap={3}>
-              <HStack justify="between" align="center">
+        <Card padding={4} elevation="low">
+          <Collapsible
+            defaultIsOpen={false}
+            trigger={
+              <HStack justify="between" align="center" width="100%" gap={2} wrap="wrap">
                 <HStack gap={2} align="center">
-                  <MessageSquareText size={18} />
+                  <MessageSquareText size={17} />
                   <Heading level={4}>미납자 1:1 개인톡 안내문</Heading>
+                  <Badge
+                    label={
+                      result.unpaid_members.length > 0
+                        ? `발송 ${result.unpaid_members.filter((n) => dmDone[`${roundName}__${n}`]).length}/${result.unpaid_members.length}명`
+                        : '전원 완납'
+                    }
+                    variant={result.unpaid_members.length > 0 ? 'warning' : 'success'}
+                  />
                 </HStack>
-                <Badge
-                  label={
-                    result.unpaid_members.length > 0
-                      ? `발송 ${result.unpaid_members.filter((n) => dmDone[`${roundName}__${n}`]).length}/${result.unpaid_members.length}명`
-                      : '전원 완납'
-                  }
-                  variant={result.unpaid_members.length > 0 ? 'warning' : 'success'}
-                />
+                <Text type="supporting" color="secondary">
+                  클릭해 안내문 복사 · 발송 체크
+                </Text>
               </HStack>
-
+            }
+          >
+            <VStack gap={3} paddingBlockStart={3}>
+              <Divider />
               {result.unpaid_members.length > 0 ? (
                 <VStack gap={2}>
                   <Text type="supporting" color="secondary">
                     개인톡을 발송한 단원을 체크해 진행 상황을 관리하세요.
                   </Text>
                   <div ref={dmGridRef}>
-                    <Grid columns={{ minWidth: 96, max: 5 }} gap={1.5}>
+                    <Grid columns={{ minWidth: 96, max: 6 }} gap={1.5}>
                       {result.unpaid_members.map((name) => {
                         const key = `${roundName}__${name}`;
                         return (
@@ -955,7 +950,7 @@ export function DuesPage({
                 </HStack>
               )}
 
-              <Grid columns={{ minWidth: 160, max: 2 }} gap={2}>
+              <Grid columns={{ minWidth: 180, max: 2 }} gap={2}>
                 <TextInput
                   label="마감 기한 (선택)"
                   placeholder="예: 9월 18일(금)까지"
@@ -972,22 +967,24 @@ export function DuesPage({
                 />
               </Grid>
 
-              <Button
-                label={copiedMsg ? '안내문 복사됨 ✓' : '안내문 복사'}
-                variant="primary"
-                size="sm"
-                icon={copiedMsg ? <Check size={14} /> : <MessageSquareText size={14} />}
-                isDisabled={!reminderMsg}
-                onClick={() => {
-                  navigator.clipboard
-                    .writeText(reminderMsg)
-                    .then(() => {
-                      setCopiedMsg(true);
-                      setTimeout(() => setCopiedMsg(false), 1800);
-                      toast.success('개인톡 안내문을 클립보드에 복사했습니다.');
-                    });
-                }}
-              />
+              <HStack justify="end">
+                <Button
+                  label={copiedMsg ? '안내문 복사됨 ✓' : '안내문 복사'}
+                  variant="secondary"
+                  size="sm"
+                  icon={copiedMsg ? <Check size={14} /> : <MessageSquareText size={14} />}
+                  isDisabled={!reminderMsg}
+                  onClick={() => {
+                    navigator.clipboard
+                      .writeText(reminderMsg)
+                      .then(() => {
+                        setCopiedMsg(true);
+                        setTimeout(() => setCopiedMsg(false), 1800);
+                        toast.success('개인톡 안내문을 클립보드에 복사했습니다.');
+                      });
+                  }}
+                />
+              </HStack>
               <CodeBlock
                 code={reminderMsg || '안내문을 생성하는 중...'}
                 title="복붙용 안내 문구"
@@ -999,56 +996,8 @@ export function DuesPage({
                 onCopy={() => toast.success('개인톡 안내문을 클립보드에 복사했습니다.')}
               />
             </VStack>
-          </Card>
-
-          <Card padding={4} elevation="low">
-            <VStack gap={3} justify="between" height="100%">
-              <VStack gap={2}>
-                <Heading level={4}>결산 엑셀 리포트 저장</Heading>
-                <Text type="supporting" color="secondary">
-                  회계부 보고 및 인수인계에 바로 쓸 수 있도록 수식이 살아있는 3개 시트로 정리됩니다.
-                </Text>
-                <Divider />
-                <VStack gap={2}>
-                  <HStack justify="between">
-                    <Text type="label" color="secondary">시트 1</Text>
-                    <Text weight="medium">단원별 납부현황 (SUM · COUNTIF 수식)</Text>
-                  </HStack>
-                  <HStack justify="between">
-                    <Text type="label" color="secondary">시트 2</Text>
-                    <Text weight="medium" hasTabularNumbers>매칭된 입금내역 ({result.matched_tx.length}건)</Text>
-                  </HStack>
-                  <HStack justify="between">
-                    <Text type="label" color="secondary">시트 3</Text>
-                    <Text weight="medium" hasTabularNumbers>확인 필요 예외함 ({result.review_tx.length}건)</Text>
-                  </HStack>
-                  <Divider />
-                  <HStack justify="between">
-                    <Text type="label" color="secondary">수납 합계</Text>
-                    <Text weight="bold" color="accent" hasTabularNumbers>
-                      {fmtKRW(s?.collected_amount ?? 0)}
-                    </Text>
-                  </HStack>
-                  <HStack justify="between">
-                    <Text type="label" color="secondary">기준 목표액</Text>
-                    <Text weight="medium" hasTabularNumbers>
-                      {fmtKRW(s?.expected_base_amount ?? 0)}
-                    </Text>
-                  </HStack>
-                </VStack>
-              </VStack>
-
-              <Button
-                label={`${roundName} 정산 엑셀 다운로드 (.xlsx)`}
-                variant="primary"
-                icon={<Download size={16} />}
-                width="100%"
-                isLoading={exporting}
-                onClick={handleExport}
-              />
-            </VStack>
-          </Card>
-        </Grid>
+          </Collapsible>
+        </Card>
       )}
     </VStack>
   );

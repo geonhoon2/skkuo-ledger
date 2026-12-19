@@ -79,7 +79,6 @@ export function OnboardingView({
           style={{
             position: 'relative',
             overflow: 'hidden',
-            borderLeft: '4px solid var(--color-icon-accent)',
             outline: dragging ? '2px dashed var(--color-icon-accent)' : '2px dashed transparent',
             outlineOffset: '-6px',
             transition: 'outline-color 160ms ease, transform 160ms ease',
@@ -167,25 +166,21 @@ export function OnboardingView({
         </Card>
       </motion.div>
 
-      <Grid columns={{ minWidth: 190, max: 3 }} gap={4}>
+      <Grid columns={{ minWidth: 190, max: 3 }} gap={5}>
         {STEPS.map((step, i) => (
           <motion.div
             key={step.token}
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.24, delay: 0.06 + i * 0.06, ease: 'easeOut' }}
-            whileHover={{ y: -2 }}
-            style={{ height: '100%' }}
+            transition={{ duration: 0.22, delay: 0.05 + i * 0.05, ease: 'easeOut' }}
           >
-            <Card padding={4}>
-              <VStack gap={2}>
-                <Token label={step.token} color="teal" size="sm" />
-                <Heading level={4}>{step.title}</Heading>
-                <Text type="supporting" color="secondary">
-                  {step.desc}
-                </Text>
-              </VStack>
-            </Card>
+            <VStack gap={1.5} paddingInline={2}>
+              <Token label={step.token} color="teal" size="sm" />
+              <Heading level={4}>{step.title}</Heading>
+              <Text type="supporting" color="secondary">
+                {step.desc}
+              </Text>
+            </VStack>
           </motion.div>
         ))}
       </Grid>

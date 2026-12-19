@@ -4,7 +4,7 @@ import { Toaster, toast } from 'sonner';
 import { AppShell } from '@astryxdesign/core/AppShell';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
-import { Card } from '@astryxdesign/core/Card';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
@@ -337,7 +337,7 @@ function LedgerWorkspace({
       <Divider />
 
       <SideNavSection title="데이터 소스">
-        <VStack gap={3} paddingInline={2} paddingBlock={1}>
+        <VStack gap={2} paddingInline={2} paddingBlock={1}>
           <SegmentedControl
             label="불러오기 방식"
             value={appState.data_mode}
@@ -354,174 +354,164 @@ function LedgerWorkspace({
           </SegmentedControl>
 
           {appState.data_mode === 'sample' ? (
-            <Card padding={3} variant="muted">
-              <VStack gap={1.5}>
-                <HStack gap={1.5} align="center">
-                  <StatusDot variant="success" label="샘플 활성" />
-                  <Text type="label" weight="semibold">익명 가명 샘플 로드됨</Text>
-                </HStack>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  거래 {appState.bank.count.toLocaleString('ko-KR')}건 · 단원 {appState.roster.count}명
-                </Text>
-                <Text type="supporting" color="secondary">
-                  2차 연주회비(50,000원) 프리셋으로 분할·합산·후원 충돌 처리를 바로 확인할 수 있습니다.
-                </Text>
-              </VStack>
-            </Card>
+            <VStack gap={1} paddingInline={1}>
+              <HStack gap={1.5} align="center">
+                <StatusDot variant="success" label="샘플 활성" />
+                <Text type="label" weight="semibold">익명 가명 샘플 활성</Text>
+              </HStack>
+              <Text type="supporting" color="secondary" hasTabularNumbers>
+                거래 {appState.bank.count.toLocaleString('ko-KR')}건 · 단원 {appState.roster.count}명
+              </Text>
+            </VStack>
           ) : (
-            <VStack gap={3}>
-              {/* 1. Bank Excel Slot */}
-              <VStack gap={1.5}>
-                <HStack justify="between" align="center">
+            <Collapsible
+              key={`ds-${appState.bank.loaded && appState.roster.loaded ? 'ready' : 'setup'}`}
+              defaultIsOpen={!(appState.bank.loaded && appState.roster.loaded)}
+              trigger={
+                <HStack gap={1.5} align="center" justify="between" width="100%">
                   <HStack gap={1.5} align="center">
                     <Database size={14} />
-                    <Text type="label" weight="semibold">우리은행 거래내역</Text>
+                    <Text type="label" weight="semibold">
+                      {appState.bank.loaded && appState.roster.loaded
+                        ? `파일 준비됨 (${appState.roster.count}명)`
+                        : '거래내역 · 명단 업로드'}
+                    </Text>
                   </HStack>
-                  {appState.bank.loaded && (
-                    <IconButton
-                      label="거래내역 지우기"
-                      icon={<Trash2 size={13} />}
-                      variant="ghost"
-                      size="sm"
-                      onClick={async () => {
-                        setAppState(await api.deleteBank());
-                        toast.info('거래내역 파일을 제거했습니다.');
-                      }}
-                    />
-                  )}
+                  <StatusDot
+                    variant={appState.bank.loaded && appState.roster.loaded ? 'success' : 'warning'}
+                    label={appState.bank.loaded && appState.roster.loaded ? '로드 완료' : '업로드 필요'}
+                  />
                 </HStack>
-
-                {appState.bank.loaded ? (
-                  <Card padding={2} variant="muted">
-                    <VStack gap={0.5}>
-                      <HStack gap={1.5} align="center">
-                        <StatusDot variant="success" label="로드 완료" />
-                        <Text type="label" weight="semibold" maxLines={1}>
-                          {appState.bank.filename}
-                        </Text>
-                      </HStack>
-                      <Text type="supporting" color="secondary" hasTabularNumbers>
-                        {appState.bank.count.toLocaleString('ko-KR')}건 · {appState.bank.min_date} ~ {appState.bank.max_date}
-                      </Text>
-                    </VStack>
-                  </Card>
-                ) : null}
-
-                <Button
-                  label={appState.bank.loaded ? '다른 거래내역 올리기' : '거래내역 업로드 (.xlsx/.csv)'}
-                  variant={appState.bank.loaded ? 'secondary' : 'primary'}
-                  size="sm"
-                  width="100%"
-                  icon={<Upload size={14} />}
-                  isLoading={uploadingBank}
-                  onClick={() => bankInputRef.current?.click()}
-                />
-              </VStack>
-
-              <Divider />
-
-              {/* 2. Roster Slot */}
-              <VStack gap={1.5}>
-                <HStack justify="between" align="center">
-                  <HStack gap={1.5} align="center">
-                    <Users size={14} />
-                    <Text type="label" weight="semibold">단원 명단</Text>
-                  </HStack>
-                  {appState.roster.loaded && (
-                    <IconButton
-                      label="단원 명단 지우기"
-                      icon={<Trash2 size={13} />}
-                      variant="ghost"
-                      size="sm"
-                      onClick={async () => {
-                        setAppState(await api.deleteRoster());
-                        setRosterDraft('');
-                        toast.info('단원 명단을 제거했습니다.');
-                      }}
-                    />
-                  )}
-                </HStack>
-
-                <SegmentedControl
-                  label="명단 입력 방식"
-                  value={appState.roster_input_mode}
-                  onChange={async (v) => setAppState(await api.setRosterMode(v as 'excel' | 'text'))}
-                  layout="fill"
-                  size="sm"
-                >
-                  <SegmentedControlItem value="excel" label="엑셀 파일" />
-                  <SegmentedControlItem value="text" label="직접 붙여넣기" />
-                </SegmentedControl>
-
-                {appState.roster_input_mode === 'excel' ? (
-                  <VStack gap={2}>
-                    {appState.roster.loaded && appState.roster.source === 'excel' && (
-                      <Card padding={2} variant="muted">
-                        <VStack gap={1}>
-                          <HStack gap={1.5} align="center">
-                            <StatusDot variant="success" label="명단 로드됨" />
-                            <Text type="label" weight="semibold" maxLines={1}>
-                              {appState.roster.filename}
-                            </Text>
-                          </HStack>
-                          <Text type="supporting" color="secondary" hasTabularNumbers>
-                            단원 {appState.roster.count}명
-                            {appState.roster.excluded_count > 0
-                              ? ` (하차 등 ${appState.roster.excluded_count}건 제외)`
-                              : ''}
-                          </Text>
-                        </VStack>
-                      </Card>
-                    )}
-
-                    {appState.roster.sheets.length > 1 && (
-                      <Selector
-                        label="명단 시트"
-                        options={appState.roster.sheets.map((s) => ({ value: s, label: s }))}
-                        value={appState.roster.selected_sheet ?? undefined}
-                        onChange={async (v) => {
-                          if (v) setAppState(await api.setRosterSheet(v));
-                        }}
+              }
+            >
+              <VStack gap={2} paddingBlockStart={2}>
+                {/* 1. Bank Excel Slot */}
+                <VStack gap={1}>
+                  <HStack justify="between" align="center">
+                    <Text type="label" color="secondary" weight="semibold">우리은행 거래내역</Text>
+                    {appState.bank.loaded && (
+                      <IconButton
+                        label="거래내역 지우기"
+                        icon={<Trash2 size={13} />}
+                        variant="ghost"
                         size="sm"
+                        onClick={async () => {
+                          setAppState(await api.deleteBank());
+                          toast.info('거래내역 파일을 제거했습니다.');
+                        }}
                       />
                     )}
+                  </HStack>
 
-                    <Button
-                      label={
-                        appState.roster.loaded && appState.roster.source === 'excel'
-                          ? '다른 명단 엑셀 올리기'
-                          : '명단 엑셀 업로드 (.xlsx)'
-                      }
-                      variant="secondary"
-                      size="sm"
-                      width="100%"
-                      icon={<FileSpreadsheet size={14} />}
-                      isLoading={uploadingRoster}
-                      onClick={() => rosterInputRef.current?.click()}
-                    />
-                  </VStack>
-                ) : (
-                  <VStack gap={2}>
-                    <TextArea
-                      label="단원 이름 (줄바꿈·쉼표 구분)"
-                      isLabelHidden
-                      placeholder={'홍길동\n김철수\n이영희'}
-                      value={rosterDraft}
-                      onChange={(v) => setRosterDraft(v)}
-                      rows={4}
-                      size="sm"
-                    />
-                    <Button
-                      label={`명단 적용${appState.roster.source === 'text' && appState.roster.count > 0 ? ` (${appState.roster.count}명)` : ''}`}
-                      variant="primary"
-                      size="sm"
-                      width="100%"
-                      onClick={handleRosterTextApply}
-                    />
-                  </VStack>
-                )}
+                  {appState.bank.loaded && (
+                    <Text type="supporting" color="secondary" maxLines={1} hasTabularNumbers>
+                      {appState.bank.filename} ({appState.bank.count.toLocaleString('ko-KR')}건)
+                    </Text>
+                  )}
+
+                  <Button
+                    label={appState.bank.loaded ? '거래내역 변경' : '거래내역 업로드 (.xlsx)'}
+                    variant={appState.bank.loaded ? 'secondary' : 'primary'}
+                    size="sm"
+                    width="100%"
+                    icon={<Upload size={14} />}
+                    isLoading={uploadingBank}
+                    onClick={() => bankInputRef.current?.click()}
+                  />
+                </VStack>
+
+                <Divider />
+
+                {/* 2. Roster Slot */}
+                <VStack gap={1.5}>
+                  <HStack justify="between" align="center">
+                    <HStack gap={1.5} align="center">
+                      <Users size={13} />
+                      <Text type="label" color="secondary" weight="semibold">단원 명단</Text>
+                    </HStack>
+                    {appState.roster.loaded && (
+                      <IconButton
+                        label="단원 명단 지우기"
+                        icon={<Trash2 size={13} />}
+                        variant="ghost"
+                        size="sm"
+                        onClick={async () => {
+                          setAppState(await api.deleteRoster());
+                          setRosterDraft('');
+                          toast.info('단원 명단을 제거했습니다.');
+                        }}
+                      />
+                    )}
+                  </HStack>
+
+                  <SegmentedControl
+                    label="명단 입력 방식"
+                    value={appState.roster_input_mode}
+                    onChange={async (v) => setAppState(await api.setRosterMode(v as 'excel' | 'text'))}
+                    layout="fill"
+                    size="sm"
+                  >
+                    <SegmentedControlItem value="excel" label="엑셀" />
+                    <SegmentedControlItem value="text" label="붙여넣기" />
+                  </SegmentedControl>
+
+                  {appState.roster_input_mode === 'excel' ? (
+                    <VStack gap={1.5}>
+                      {appState.roster.loaded && appState.roster.source === 'excel' && (
+                        <Text type="supporting" color="secondary" maxLines={1} hasTabularNumbers>
+                          {appState.roster.filename} ({appState.roster.count}명)
+                        </Text>
+                      )}
+
+                      {appState.roster.sheets.length > 1 && (
+                        <Selector
+                          label="명단 시트"
+                          options={appState.roster.sheets.map((s) => ({ value: s, label: s }))}
+                          value={appState.roster.selected_sheet ?? undefined}
+                          onChange={async (v) => {
+                            if (v) setAppState(await api.setRosterSheet(v));
+                          }}
+                          size="sm"
+                        />
+                      )}
+
+                      <Button
+                        label={
+                          appState.roster.loaded && appState.roster.source === 'excel'
+                            ? '명단 파일 변경'
+                            : '명단 엑셀 업로드 (.xlsx)'
+                        }
+                        variant="secondary"
+                        size="sm"
+                        width="100%"
+                        icon={<FileSpreadsheet size={14} />}
+                        isLoading={uploadingRoster}
+                        onClick={() => rosterInputRef.current?.click()}
+                      />
+                    </VStack>
+                  ) : (
+                    <VStack gap={1.5}>
+                      <TextArea
+                        label="단원 이름 (줄바꿈·쉼표 구분)"
+                        isLabelHidden
+                        placeholder={'홍길동\n김철수\n이영희'}
+                        value={rosterDraft}
+                        onChange={(v) => setRosterDraft(v)}
+                        rows={4}
+                        size="sm"
+                      />
+                      <Button
+                        label={`명단 적용${appState.roster.source === 'text' && appState.roster.count > 0 ? ` (${appState.roster.count}명)` : ''}`}
+                        variant="secondary"
+                        size="sm"
+                        width="100%"
+                        onClick={handleRosterTextApply}
+                      />
+                    </VStack>
+                  )}
+                </VStack>
               </VStack>
-            </VStack>
+            </Collapsible>
           )}
         </VStack>
       </SideNavSection>
@@ -577,26 +567,17 @@ function LedgerWorkspace({
         </HStack>
       }
       endContent={
-        <HStack gap={2} align="center">
-          <HStack gap={1.5} align="center">
-            <StatusDot
-              variant={appState.data_mode === 'sample' ? 'accent' : appState.bank.loaded ? 'success' : 'neutral'}
-              label={appState.data_mode === 'sample' ? '샘플 모드' : '실제 데이터'}
-            />
-            <Text type="label" color="secondary">
-              {appState.data_mode === 'sample' ? '익명 샘플' : '로컬 실데이터'}
-            </Text>
-          </HStack>
+        <HStack gap={1.5} align="center">
           {manualTotal > 0 && (
-            <Badge label={`수동 반영 ${manualTotal}건`} variant="info" />
+            <Badge label={`수동 ${manualTotal}`} variant="info" />
           )}
           <Button
-            label={isCompactNav ? '검색' : '빠른 검색 (Ctrl+K)'}
-            variant="secondary"
+            label={isCompactNav ? '검색' : 'Ctrl+K'}
+            variant="ghost"
             size="sm"
             icon={<CommandIcon size={13} />}
             onClick={() => setCmdOpen(true)}
-            tooltip="어느 화면에서든 단원·금액 검색 및 빠른 이동 (Ctrl+K / ⌘K)"
+            tooltip="단원·금액 빠른 검색 및 메뉴 이동 (Ctrl+K / ⌘K)"
           />
           <motion.div
             key={colorMode}
