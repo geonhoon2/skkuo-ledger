@@ -295,7 +295,7 @@ export function DuesPage({
 
   // 전원 완납(미납 0명) 달성 시 해당 차수 명단 자동 고정 (새 명단 업로드 시 이전 차수 보호)
   useEffect(() => {
-    if (appState.data_mode !== 'real' || !result) return;
+    if (!result) return;
     const { total_members, unpaid_count } = result.summary;
     if (unpaid_count > 0) {
       manuallyUnlockedRoundsRef.current.delete(roundName);
