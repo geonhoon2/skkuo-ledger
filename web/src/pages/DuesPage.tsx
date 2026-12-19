@@ -121,7 +121,7 @@ export function DuesPage({
   const [errorMsg, setErrorMsg] = useState('');
 
   const isNarrow = useIsNarrow();
-  const [statusFilter, setStatusFilter] = useState<'all' | 'unpaid' | 'paid' | 'special'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'unpaid' | 'late' | 'normal_paid' | 'special'>('all');
   const [tableSearch, setTableSearch] = useState('');
   const [newMemberInput, setNewMemberInput] = useState('');
   const [showRemovedPanel, setShowRemovedPanel] = useState(false);
@@ -322,26 +322,36 @@ export function DuesPage({
 
   const filteredMembers = useMemo(() => {
     const rows = result?.member_status ?? [];
-    return rows.filter((row) => {
-      if (statusFilter === 'unpaid' && row.납부여부 !== 'x') return false;
-      if (statusFilter === 'paid' && row.납부여부 !== 'o') return false;
-      if (statusFilter === 'special') {
-        const isSpecialMethod = ['부분일치(노이즈제거)', '분할할증결합', '분할입금합산', '수동연결'].includes(
-          String(row.매칭방식),
-        );
-        const isLate = String(row.구분).includes('할증');
-        if (!isSpecialMethod && !isLate) return false;
-      }
-      if (tableSearch.trim()) {
-        const q = tableSearch.trim();
-        const hit =
-          String(row.이름).includes(q) ||
-          String(row['입금자명(원본)'] ?? row.기재내용 ?? '').includes(q) ||
-          String(row.비고).includes(q);
-        if (!hit) return false;
-      }
-      return true;
-    });
+    return rows
+      .filter((row) => {
+        const isPaid = row.납부여부 === 'o';
+        const isLate = isPaid && String(row.구분).includes('할증');
+        if (statusFilter === 'unpaid' && isPaid) return false;
+        if (statusFilter === 'late' && !isLate) return false;
+        if (statusFilter === 'normal_paid' && (!isPaid || isLate)) return false;
+        if (statusFilter === 'special') {
+          const isSpecialMethod = ['부분일치(노이즈제거)', '분할할증결합', '분할입금합산', '수동연결', '수동조정'].includes(
+            String(row.매칭방식),
+          );
+          if (!isSpecialMethod && !isLate) return false;
+        }
+        if (tableSearch.trim()) {
+          const q = tableSearch.trim();
+          const hit =
+            String(row.이름).includes(q) ||
+            String(row['입금자명(원본)'] ?? row.기재내용 ?? '').includes(q) ||
+            String(row.비고).includes(q);
+          if (!hit) return false;
+        }
+        return true;
+      })
+      .map((row) => {
+        const isPaid = row.납부여부 === 'o';
+        const isLate = isPaid && String(row.구분).includes('할증');
+        // 상태 정렬 키: 0_미납 -> 1_할증완납 -> 2_정상완납
+        const _statusSort = !isPaid ? '0_미납' : isLate ? '1_할증완납' : '2_정상완납';
+        return { ...row, _statusSort };
+      });
   }, [result, statusFilter, tableSearch]);
 
   const { sortedData, sortConfig } = useTableSortableState<MemberStatusRow>({
@@ -372,7 +382,7 @@ export function DuesPage({
         renderCell: (row) => <Text weight="semibold">{row.이름}</Text>,
       },
       {
-        key: '납부여부',
+        key: '_statusSort',
         header: '상태',
         sortable: true,
         width: pixel(156),
@@ -991,7 +1001,11 @@ export function DuesPage({
                   >
                     <SegmentedControlItem value="all" label="전체" />
                     <SegmentedControlItem value="unpaid" label={`미납 (${s?.unpaid_count ?? 0})`} />
-                    <SegmentedControlItem value="paid" label={`완납 (${s?.paid_count ?? 0})`} />
+                    <SegmentedControlItem value="late" label={`할증완납 (${s?.late_count ?? 0})`} />
+                    <SegmentedControlItem
+                      value="normal_paid"
+                      label={`정상완납 (${Math.max(0, (s?.paid_count ?? 0) - (s?.late_count ?? 0))})`}
+                    />
                     <SegmentedControlItem value="special" label="특수 매칭" />
                   </SegmentedControl>
                 </HStack>
