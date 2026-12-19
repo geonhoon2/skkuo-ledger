@@ -131,11 +131,23 @@ export function DuesPage({
   const [showRemovedPanel, setShowRemovedPanel] = useState(false);
   const manuallyUnlockedRoundsRef = useRef<Set<string>>(new Set());
   const lastSyncedSigByRoundRef = useRef<Record<string, string>>({});
+  const syncTimerRef = useRef<number | null>(null);
+  const inFlightSyncRef = useRef(false);
+  const pendingSyncRef = useRef(false);
+  const latestSyncSnapshotRef = useRef<{
+    roundName: string;
+    targetAmount: number;
+    surchargeAmount: number;
+    memberStatus: MemberStatusRow[];
+    sig: string;
+    sheetsConfig: SheetsConfig;
+  } | null>(null);
   const isMountedRef = useRef(true);
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
     };
   }, []);
   const [tablePage, setTablePage] = useState(1);
@@ -326,13 +338,72 @@ export function DuesPage({
     }
   }, [appState.data_mode, result, roundName]);
 
-  // 앱의 정산 표(result)가 마지막으로 시트에 반영된 내용과 1건이라도 다르면 2초 뒤 자동 일치
+  const flushAutoSync = async () => {
+    const snap = latestSyncSnapshotRef.current;
+    if (!snap) return;
+    if (lastSyncedSigByRoundRef.current[snap.roundName] === snap.sig) {
+      pendingSyncRef.current = false;
+      return;
+    }
+    if (inFlightSyncRef.current) {
+      pendingSyncRef.current = true;
+      return;
+    }
+
+    inFlightSyncRef.current = true;
+    pendingSyncRef.current = false;
+    if (isMountedRef.current) setSyncingSheet(true);
+    try {
+      const latest = await api.getState();
+      const res = await sheetsSync.writeReconciliation(snap.sheetsConfig, {
+        sheetName: snap.roundName,
+        roundName: snap.roundName,
+        isPersonalized: false,
+        targetAmount: snap.targetAmount,
+        surchargeAmount: snap.surchargeAmount,
+        memberStatus: snap.memberStatus,
+        workState: latest.work_state,
+      });
+      lastSyncedSigByRoundRef.current[snap.roundName] = snap.sig;
+      if (isMountedRef.current) {
+        if (res.syncMeta && onSheetsConfigChange) {
+          const updated: SheetsConfig = {
+            ...snap.sheetsConfig,
+            sheetNames: snap.sheetsConfig.sheetNames.includes(res.sheetName)
+              ? snap.sheetsConfig.sheetNames
+              : [...snap.sheetsConfig.sheetNames, res.sheetName],
+            lastSyncedAt: res.syncMeta.updatedAt,
+          };
+          saveSheetsConfig(updated);
+          onSheetsConfigChange(updated);
+        }
+        onSheetsSynced?.(latest.work_state);
+        toast.success(`구글 시트 '${res.sheetName}' 탭이 앱과 자동 동기화되었습니다.`);
+      }
+    } catch {
+      // 일시 오류 시 미반영 표시 유지
+    } finally {
+      inFlightSyncRef.current = false;
+      if (isMountedRef.current) setSyncingSheet(false);
+      // 전송 도중 새 변경이 들어왔다면 최종 스냅샷 1회만 추가 반영
+      const nextSnap = latestSyncSnapshotRef.current;
+      if (
+        pendingSyncRef.current &&
+        nextSnap &&
+        lastSyncedSigByRoundRef.current[nextSnap.roundName] !== nextSnap.sig
+      ) {
+        pendingSyncRef.current = false;
+        void flushAutoSync();
+      }
+    }
+  };
+
+  // 앱의 정산 표(result)가 바뀌면 마지막 클릭 1.5초 뒤 단일 큐로 딱 1번 자동 동기화
   useEffect(() => {
     if (
       appState.data_mode !== 'real' ||
       !result ||
       loading ||
-      syncingSheet ||
       !sheetsConfig ||
       !isSheetsReady(sheetsConfig)
     ) {
@@ -344,57 +415,29 @@ export function DuesPage({
       surchargeAmount,
       result.member_status.map((r) => [r.이름, r.납부여부, r.구분, r.납부금액]),
     ]);
+    latestSyncSnapshotRef.current = {
+      roundName,
+      targetAmount,
+      surchargeAmount,
+      memberStatus: result.member_status,
+      sig,
+      sheetsConfig,
+    };
+
     const prevSig = lastSyncedSigByRoundRef.current[roundName];
-    // 최초 탭 진입 시점에는 기준값만 기억하되, 이미 수동 변경이 있거나 이후 값이 달라지면 즉시 자동 동기화
     if (prevSig === undefined && !hasUnsyncedChanges) {
       lastSyncedSigByRoundRef.current[roundName] = sig;
       return;
     }
-    if (prevSig === sig && !hasUnsyncedChanges) return;
-    // 아직 입금이 0건이고 수동 변경도 없는 미래 차수 구경 시 불필요한 덮어쓰기 방지
+    if (prevSig === sig) return;
     if (result.summary.paid_count === 0 && !hasUnsyncedChanges) return;
 
-    let timerFired = false;
-    const timer = window.setTimeout(async () => {
-      timerFired = true;
-      if (!isMountedRef.current) return;
-      setSyncingSheet(true);
-      try {
-        const latest = await api.getState();
-        const res = await sheetsSync.writeReconciliation(sheetsConfig, {
-          sheetName: roundName,
-          roundName,
-          isPersonalized: false,
-          targetAmount,
-          surchargeAmount,
-          memberStatus: result.member_status,
-          workState: latest.work_state,
-        });
-        lastSyncedSigByRoundRef.current[roundName] = sig;
-        if (!isMountedRef.current) return;
-        if (res.syncMeta && onSheetsConfigChange) {
-          const updated: SheetsConfig = {
-            ...sheetsConfig,
-            sheetNames: sheetsConfig.sheetNames.includes(res.sheetName)
-              ? sheetsConfig.sheetNames
-              : [...sheetsConfig.sheetNames, res.sheetName],
-            lastSyncedAt: res.syncMeta.updatedAt,
-          };
-          saveSheetsConfig(updated);
-          onSheetsConfigChange(updated);
-        }
-        onSheetsSynced?.(latest.work_state);
-        toast.success(`구글 시트 '${res.sheetName}' 탭이 앱과 자동 동기화되었습니다.`);
-      } catch {
-        // 일시 오류 시 미반영 표시 유지 (수동 버튼으로 재시도 가능)
-      } finally {
-        if (isMountedRef.current) setSyncingSheet(false);
-      }
+    if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
+      void flushAutoSync();
     }, 1500);
-    return () => {
-      if (!timerFired) window.clearTimeout(timer);
-    };
-  }, [hasUnsyncedChanges, appState.data_mode, result, loading, syncingSheet, roundName, targetAmount, surchargeAmount]);
+  }, [hasUnsyncedChanges, appState.data_mode, result, loading, roundName, targetAmount, surchargeAmount]);
 
   // Build reminder message
   const effectiveSurchargeNote =

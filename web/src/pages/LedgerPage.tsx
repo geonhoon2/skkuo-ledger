@@ -168,11 +168,22 @@ export function LedgerPage({
   const [expPage, setExpPage] = useState(1);
   const [incPage, setIncPage] = useState(1);
   const lastSyncedSigRef = useRef<string | null>(null);
+  const syncTimerRef = useRef<number | null>(null);
+  const inFlightSyncRef = useRef(false);
+  const pendingSyncRef = useRef(false);
+  const latestSyncSnapshotRef = useRef<{
+    expenseDetail: ExpenseDetailRow[];
+    expenseSummary: CategorySummaryRow[];
+    incomeDetail: IncomeDetailRow[];
+    sig: string;
+    sheetsConfig: SheetsConfig;
+  } | null>(null);
   const isMountedRef = useRef(true);
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
     };
   }, []);
 
@@ -247,13 +258,61 @@ export function LedgerPage({
     maxD,
   ]);
 
-  // 앱의 결산 내역이 마지막 시트 반영과 1건이라도 다르면 2초 뒤 자동 일치
+  const flushAutoSync = async () => {
+    const snap = latestSyncSnapshotRef.current;
+    if (!snap || lastSyncedSigRef.current === snap.sig) {
+      pendingSyncRef.current = false;
+      return;
+    }
+    if (inFlightSyncRef.current) {
+      pendingSyncRef.current = true;
+      return;
+    }
+    inFlightSyncRef.current = true;
+    pendingSyncRef.current = false;
+    if (isMountedRef.current) setSyncingSheet(true);
+    try {
+      const latest = await api.getState();
+      const res = await sheetsSync.writeSettlement(snap.sheetsConfig, {
+        expenseSheetName: '지출 내역',
+        donorSheetName: '후원 목록',
+        expenseDetail: snap.expenseDetail,
+        expenseSummary: snap.expenseSummary,
+        incomeDetail: snap.incomeDetail,
+        workState: latest.work_state,
+      });
+      lastSyncedSigRef.current = snap.sig;
+      if (isMountedRef.current) {
+        if (res.syncMeta && onSheetsConfigChange) {
+          const updated: SheetsConfig = {
+            ...snap.sheetsConfig,
+            lastSyncedAt: res.syncMeta.updatedAt,
+          };
+          saveSheetsConfig(updated);
+          onSheetsConfigChange(updated);
+        }
+        onSheetsSynced?.(latest.work_state);
+        toast.success(`구글 시트 '${res.expenseSheetName}'·'${res.donorSheetName}' 탭이 앱과 자동 동기화되었습니다.`);
+      }
+    } catch {
+      // ignore transient errors
+    } finally {
+      inFlightSyncRef.current = false;
+      if (isMountedRef.current) setSyncingSheet(false);
+      const nextSnap = latestSyncSnapshotRef.current;
+      if (pendingSyncRef.current && nextSnap && lastSyncedSigRef.current !== nextSnap.sig) {
+        pendingSyncRef.current = false;
+        void flushAutoSync();
+      }
+    }
+  };
+
+  // 앱의 결산 내역이 바뀌면 마지막 클릭 1.5초 뒤 단일 큐로 딱 1번 자동 동기화
   useEffect(() => {
     if (
       appState.data_mode !== 'real' ||
       !data ||
       loading ||
-      syncingSheet ||
       !sheetsConfig ||
       !isSheetsReady(sheetsConfig)
     ) {
@@ -263,49 +322,25 @@ export function LedgerPage({
       data.expense_detail.map((r) => [r.tx_id, r.카테고리, r.지출금액]),
       data.income_detail.map((r) => [r.tx_id, r.카테고리, r.입금액]),
     ]);
+    latestSyncSnapshotRef.current = {
+      expenseDetail: data.expense_detail,
+      expenseSummary: data.expense_summary,
+      incomeDetail: data.income_detail,
+      sig,
+      sheetsConfig,
+    };
     if (lastSyncedSigRef.current === null && !hasUnsyncedChanges) {
       lastSyncedSigRef.current = sig;
       return;
     }
-    if (lastSyncedSigRef.current === sig && !hasUnsyncedChanges) return;
+    if (lastSyncedSigRef.current === sig) return;
 
-    let timerFired = false;
-    const timer = window.setTimeout(async () => {
-      timerFired = true;
-      if (!isMountedRef.current) return;
-      setSyncingSheet(true);
-      try {
-        const latest = await api.getState();
-        const res = await sheetsSync.writeSettlement(sheetsConfig, {
-          expenseSheetName: '지출 내역',
-          donorSheetName: '후원 목록',
-          expenseDetail: data.expense_detail,
-          expenseSummary: data.expense_summary,
-          incomeDetail: data.income_detail,
-          workState: latest.work_state,
-        });
-        lastSyncedSigRef.current = sig;
-        if (!isMountedRef.current) return;
-        if (res.syncMeta && onSheetsConfigChange) {
-          const updated: SheetsConfig = {
-            ...sheetsConfig,
-            lastSyncedAt: res.syncMeta.updatedAt,
-          };
-          saveSheetsConfig(updated);
-          onSheetsConfigChange(updated);
-        }
-        onSheetsSynced?.(latest.work_state);
-        toast.success(`구글 시트 '${res.expenseSheetName}'·'${res.donorSheetName}' 탭이 앱과 자동 동기화되었습니다.`);
-      } catch {
-        // ignore transient errors
-      } finally {
-        if (isMountedRef.current) setSyncingSheet(false);
-      }
+    if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
+      void flushAutoSync();
     }, 1500);
-    return () => {
-      if (!timerFired) window.clearTimeout(timer);
-    };
-  }, [hasUnsyncedChanges, appState.data_mode, data, loading, syncingSheet]);
+  }, [hasUnsyncedChanges, appState.data_mode, data, loading]);
 
   const handleExport = async () => {
     setExporting(true);

@@ -75,11 +75,20 @@ export function MusicCampPage({
   const [pickedUnpaid, setPickedUnpaid] = useState<string | null>(null);
   const [dmMessage, setDmMessage] = useState('');
   const lastSyncedSigRef = useRef<string | null>(null);
+  const syncTimerRef = useRef<number | null>(null);
+  const inFlightSyncRef = useRef(false);
+  const pendingSyncRef = useRef(false);
+  const latestSyncSnapshotRef = useRef<{
+    memberStatus: MemberStatusRow[];
+    sig: string;
+    sheetsConfig: SheetsConfig;
+  } | null>(null);
   const isMountedRef = useRef(true);
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
     };
   }, []);
 
@@ -150,49 +159,38 @@ export function MusicCampPage({
     maxD,
   ]);
 
-  // 앱의 뮤캠 정산 표가 마지막 시트 반영과 1건이라도 다르면 2초 뒤 자동 일치
-  useEffect(() => {
-    if (
-      appState.data_mode !== 'real' ||
-      !result ||
-      loading ||
-      syncingSheet ||
-      !sheetsConfig ||
-      !isSheetsReady(sheetsConfig)
-    ) {
+  const flushAutoSync = async () => {
+    const snap = latestSyncSnapshotRef.current;
+    if (!snap || lastSyncedSigRef.current === snap.sig) {
+      pendingSyncRef.current = false;
       return;
     }
-    const sig = JSON.stringify(result.member_status.map((r) => [r.이름, r.납부여부, r.구분, r.납부금액]));
-    if (lastSyncedSigRef.current === null && !hasUnsyncedChanges) {
-      lastSyncedSigRef.current = sig;
+    if (inFlightSyncRef.current) {
+      pendingSyncRef.current = true;
       return;
     }
-    if (lastSyncedSigRef.current === sig && !hasUnsyncedChanges) return;
-
-    let timerFired = false;
-    const timer = window.setTimeout(async () => {
-      timerFired = true;
-      if (!isMountedRef.current) return;
-      setSyncingSheet(true);
-      try {
-        const latest = await api.getState();
-        const res = await sheetsSync.writeReconciliation(sheetsConfig, {
-          sheetName: '뮤직캠프 정산',
-          roundName: '뮤직캠프 정산',
-          isPersonalized: true,
-          targetAmount: 0,
-          surchargeAmount: 0,
-          memberStatus: result.member_status,
-          workState: latest.work_state,
-        });
-        lastSyncedSigRef.current = sig;
-        if (!isMountedRef.current) return;
+    inFlightSyncRef.current = true;
+    pendingSyncRef.current = false;
+    if (isMountedRef.current) setSyncingSheet(true);
+    try {
+      const latest = await api.getState();
+      const res = await sheetsSync.writeReconciliation(snap.sheetsConfig, {
+        sheetName: '뮤직캠프 정산',
+        roundName: '뮤직캠프 정산',
+        isPersonalized: true,
+        targetAmount: 0,
+        surchargeAmount: 0,
+        memberStatus: snap.memberStatus,
+        workState: latest.work_state,
+      });
+      lastSyncedSigRef.current = snap.sig;
+      if (isMountedRef.current) {
         if (res.syncMeta && onSheetsConfigChange) {
           const updated: SheetsConfig = {
-            ...sheetsConfig,
-            sheetNames: sheetsConfig.sheetNames.includes(res.sheetName)
-              ? sheetsConfig.sheetNames
-              : [...sheetsConfig.sheetNames, res.sheetName],
+            ...snap.sheetsConfig,
+            sheetNames: snap.sheetsConfig.sheetNames.includes(res.sheetName)
+              ? snap.sheetsConfig.sheetNames
+              : [...snap.sheetsConfig.sheetNames, res.sheetName],
             lastSyncedAt: res.syncMeta.updatedAt,
           };
           saveSheetsConfig(updated);
@@ -200,16 +198,45 @@ export function MusicCampPage({
         }
         onSheetsSynced?.(latest.work_state);
         toast.success(`구글 시트 '${res.sheetName}' 탭이 앱과 자동 동기화되었습니다.`);
-      } catch {
-        // ignore transient errors
-      } finally {
-        if (isMountedRef.current) setSyncingSheet(false);
       }
+    } catch {
+      // ignore transient errors
+    } finally {
+      inFlightSyncRef.current = false;
+      if (isMountedRef.current) setSyncingSheet(false);
+      const nextSnap = latestSyncSnapshotRef.current;
+      if (pendingSyncRef.current && nextSnap && lastSyncedSigRef.current !== nextSnap.sig) {
+        pendingSyncRef.current = false;
+        void flushAutoSync();
+      }
+    }
+  };
+
+  // 앱의 뮤캠 정산 표가 바뀌면 마지막 클릭 1.5초 뒤 단일 큐로 딱 1번 자동 동기화
+  useEffect(() => {
+    if (
+      appState.data_mode !== 'real' ||
+      !result ||
+      loading ||
+      !sheetsConfig ||
+      !isSheetsReady(sheetsConfig)
+    ) {
+      return;
+    }
+    const sig = JSON.stringify(result.member_status.map((r) => [r.이름, r.납부여부, r.구분, r.납부금액]));
+    latestSyncSnapshotRef.current = { memberStatus: result.member_status, sig, sheetsConfig };
+    if (lastSyncedSigRef.current === null && !hasUnsyncedChanges) {
+      lastSyncedSigRef.current = sig;
+      return;
+    }
+    if (lastSyncedSigRef.current === sig) return;
+
+    if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
+      void flushAutoSync();
     }, 1500);
-    return () => {
-      if (!timerFired) window.clearTimeout(timer);
-    };
-  }, [hasUnsyncedChanges, appState.data_mode, result, loading, syncingSheet]);
+  }, [hasUnsyncedChanges, appState.data_mode, result, loading]);
 
   useEffect(() => {
     if (!result || !pickedUnpaid) {
