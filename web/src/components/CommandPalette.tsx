@@ -150,17 +150,26 @@ export function CommandPalette({
             style={{
               width: '100%',
               maxWidth: '580px',
-              backgroundColor: 'var(--color-bg-surface, #ffffff)',
-              color: 'var(--color-text-primary, #111827)',
+              backgroundColor:
+                colorMode === 'dark'
+                  ? 'var(--color-background-popover, #1B2727)'
+                  : 'var(--color-background-popover, #FFFFFF)',
+              color:
+                colorMode === 'dark'
+                  ? 'var(--color-text-primary, #EDF5F4)'
+                  : 'var(--color-text-primary, #231F20)',
               borderRadius: '14px',
-              border: '1px solid var(--color-border-default, rgba(0,0,0,0.12))',
-              boxShadow: '0 24px 64px rgba(0, 0, 0, 0.24)',
+              border: '1px solid var(--color-border-emphasized, rgba(128,128,128,0.28))',
+              boxShadow:
+                colorMode === 'dark'
+                  ? '0 24px 64px rgba(0, 0, 0, 0.65)'
+                  : '0 24px 64px rgba(0, 0, 0, 0.24)',
               overflow: 'hidden',
             }}
           >
             <style>{`
               [cmdk-item][data-selected="true"] {
-                background-color: var(--color-bg-muted, rgba(120, 120, 120, 0.12)) !important;
+                background-color: var(--color-accent-muted, rgba(0, 167, 157, 0.16)) !important;
               }
               [cmdk-group-heading] {
                 font-size: 0.72rem;
@@ -177,7 +186,7 @@ export function CommandPalette({
                   alignItems: 'center',
                   gap: '10px',
                   padding: '12px 16px',
-                  borderBottom: '1px solid var(--color-border-default, rgba(0,0,0,0.08))',
+                  borderBottom: '1px solid var(--color-border, rgba(128,128,128,0.2))',
                 }}
               >
                 <Search size={17} style={{ color: 'var(--color-text-secondary)', flexShrink: 0 }} />
@@ -200,7 +209,7 @@ export function CommandPalette({
                     fontSize: '0.7rem',
                     padding: '2px 6px',
                     borderRadius: '5px',
-                    border: '1px solid var(--color-border-default, rgba(0,0,0,0.15))',
+                    border: '1px solid var(--color-border-emphasized, rgba(128,128,128,0.3))',
                     color: 'var(--color-text-secondary)',
                     fontFamily: 'inherit',
                     flexShrink: 0,
@@ -389,7 +398,7 @@ export function CommandPalette({
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   padding: '8px 14px',
-                  borderTop: '1px solid var(--color-border-default, rgba(0,0,0,0.08))',
+                  borderTop: '1px solid var(--color-border, rgba(128,128,128,0.2))',
                   fontSize: '0.72rem',
                   color: 'var(--color-text-secondary)',
                 }}
