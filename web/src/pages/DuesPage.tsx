@@ -131,6 +131,13 @@ export function DuesPage({
   const [showRemovedPanel, setShowRemovedPanel] = useState(false);
   const manuallyUnlockedRoundsRef = useRef<Set<string>>(new Set());
   const lastSyncedSigByRoundRef = useRef<Record<string, string>>({});
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   const [tablePage, setTablePage] = useState(1);
   const tablePageSize = 25;
 
@@ -347,9 +354,10 @@ export function DuesPage({
     // 아직 입금이 0건이고 수동 변경도 없는 미래 차수 구경 시 불필요한 덮어쓰기 방지
     if (result.summary.paid_count === 0 && !hasUnsyncedChanges) return;
 
-    let cancelled = false;
+    let timerFired = false;
     const timer = window.setTimeout(async () => {
-      if (cancelled) return;
+      timerFired = true;
+      if (!isMountedRef.current) return;
       setSyncingSheet(true);
       try {
         const latest = await api.getState();
@@ -362,8 +370,8 @@ export function DuesPage({
           memberStatus: result.member_status,
           workState: latest.work_state,
         });
-        if (cancelled) return;
         lastSyncedSigByRoundRef.current[roundName] = sig;
+        if (!isMountedRef.current) return;
         if (res.syncMeta && onSheetsConfigChange) {
           const updated: SheetsConfig = {
             ...sheetsConfig,
@@ -380,14 +388,13 @@ export function DuesPage({
       } catch {
         // 일시 오류 시 미반영 표시 유지 (수동 버튼으로 재시도 가능)
       } finally {
-        if (!cancelled) setSyncingSheet(false);
+        if (isMountedRef.current) setSyncingSheet(false);
       }
-    }, 2000);
+    }, 1500);
     return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
+      if (!timerFired) window.clearTimeout(timer);
     };
-  }, [hasUnsyncedChanges, appState.data_mode, result, loading, roundName, targetAmount, surchargeAmount]);
+  }, [hasUnsyncedChanges, appState.data_mode, result, loading, syncingSheet, roundName, targetAmount, surchargeAmount]);
 
   // Build reminder message
   const effectiveSurchargeNote =

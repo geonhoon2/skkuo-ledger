@@ -168,6 +168,13 @@ export function LedgerPage({
   const [expPage, setExpPage] = useState(1);
   const [incPage, setIncPage] = useState(1);
   const lastSyncedSigRef = useRef<string | null>(null);
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const updateRound = (idx: number, field: 'amount' | 'surcharge', value: number) => {
     setDuesRounds((prev) => {
@@ -262,9 +269,10 @@ export function LedgerPage({
     }
     if (lastSyncedSigRef.current === sig && !hasUnsyncedChanges) return;
 
-    let cancelled = false;
+    let timerFired = false;
     const timer = window.setTimeout(async () => {
-      if (cancelled) return;
+      timerFired = true;
+      if (!isMountedRef.current) return;
       setSyncingSheet(true);
       try {
         const latest = await api.getState();
@@ -276,8 +284,8 @@ export function LedgerPage({
           incomeDetail: data.income_detail,
           workState: latest.work_state,
         });
-        if (cancelled) return;
         lastSyncedSigRef.current = sig;
+        if (!isMountedRef.current) return;
         if (res.syncMeta && onSheetsConfigChange) {
           const updated: SheetsConfig = {
             ...sheetsConfig,
@@ -291,14 +299,13 @@ export function LedgerPage({
       } catch {
         // ignore transient errors
       } finally {
-        if (!cancelled) setSyncingSheet(false);
+        if (isMountedRef.current) setSyncingSheet(false);
       }
-    }, 2000);
+    }, 1500);
     return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
+      if (!timerFired) window.clearTimeout(timer);
     };
-  }, [hasUnsyncedChanges, appState.data_mode, data, loading]);
+  }, [hasUnsyncedChanges, appState.data_mode, data, loading, syncingSheet]);
 
   const handleExport = async () => {
     setExporting(true);

@@ -75,6 +75,13 @@ export function MusicCampPage({
   const [pickedUnpaid, setPickedUnpaid] = useState<string | null>(null);
   const [dmMessage, setDmMessage] = useState('');
   const lastSyncedSigRef = useRef<string | null>(null);
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     setSheetName(appState.music_camp.selected_sheet);
@@ -162,9 +169,10 @@ export function MusicCampPage({
     }
     if (lastSyncedSigRef.current === sig && !hasUnsyncedChanges) return;
 
-    let cancelled = false;
+    let timerFired = false;
     const timer = window.setTimeout(async () => {
-      if (cancelled) return;
+      timerFired = true;
+      if (!isMountedRef.current) return;
       setSyncingSheet(true);
       try {
         const latest = await api.getState();
@@ -177,8 +185,8 @@ export function MusicCampPage({
           memberStatus: result.member_status,
           workState: latest.work_state,
         });
-        if (cancelled) return;
         lastSyncedSigRef.current = sig;
+        if (!isMountedRef.current) return;
         if (res.syncMeta && onSheetsConfigChange) {
           const updated: SheetsConfig = {
             ...sheetsConfig,
@@ -195,14 +203,13 @@ export function MusicCampPage({
       } catch {
         // ignore transient errors
       } finally {
-        if (!cancelled) setSyncingSheet(false);
+        if (isMountedRef.current) setSyncingSheet(false);
       }
-    }, 2000);
+    }, 1500);
     return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
+      if (!timerFired) window.clearTimeout(timer);
     };
-  }, [hasUnsyncedChanges, appState.data_mode, result, loading]);
+  }, [hasUnsyncedChanges, appState.data_mode, result, loading, syncingSheet]);
 
   useEffect(() => {
     if (!result || !pickedUnpaid) {
