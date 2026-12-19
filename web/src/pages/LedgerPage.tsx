@@ -238,6 +238,56 @@ export function LedgerPage({
     maxD,
   ]);
 
+  // 카테고리 수동 변경 발생 시 2초 뒤 구글 시트 '지출 내역'·'후원 목록' 탭 자동 반영
+  useEffect(() => {
+    if (
+      !hasUnsyncedChanges ||
+      appState.data_mode !== 'real' ||
+      !data ||
+      loading ||
+      syncingSheet ||
+      !sheetsConfig ||
+      !isSheetsReady(sheetsConfig)
+    ) {
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      if (cancelled) return;
+      setSyncingSheet(true);
+      try {
+        const latest = await api.getState();
+        const res = await sheetsSync.writeSettlement(sheetsConfig, {
+          expenseSheetName: '지출 내역',
+          donorSheetName: '후원 목록',
+          expenseDetail: data.expense_detail,
+          expenseSummary: data.expense_summary,
+          incomeDetail: data.income_detail,
+          workState: latest.work_state,
+        });
+        if (cancelled) return;
+        if (res.syncMeta && onSheetsConfigChange) {
+          const updated: SheetsConfig = {
+            ...sheetsConfig,
+            lastSyncedAt: res.syncMeta.updatedAt,
+          };
+          saveSheetsConfig(updated);
+          onSheetsConfigChange(updated);
+        }
+        onSheetsSynced?.();
+        toast.success(`구글 시트 '${res.expenseSheetName}'·'${res.donorSheetName}' 탭에 자동 반영되었습니다.`);
+      } catch {
+        // ignore transient errors
+      } finally {
+        if (!cancelled) setSyncingSheet(false);
+      }
+    }, 2000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [hasUnsyncedChanges, appState.data_mode, data, loading]);
+
   const handleExport = async () => {
     setExporting(true);
     try {

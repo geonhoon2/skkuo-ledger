@@ -142,6 +142,60 @@ export function MusicCampPage({
     maxD,
   ]);
 
+  // 수동 변경 발생 시 2초 뒤 구글 시트 '뮤직캠프 정산' 탭 자동 반영
+  useEffect(() => {
+    if (
+      !hasUnsyncedChanges ||
+      appState.data_mode !== 'real' ||
+      !result ||
+      loading ||
+      syncingSheet ||
+      !sheetsConfig ||
+      !isSheetsReady(sheetsConfig)
+    ) {
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      if (cancelled) return;
+      setSyncingSheet(true);
+      try {
+        const latest = await api.getState();
+        const res = await sheetsSync.writeReconciliation(sheetsConfig, {
+          sheetName: '뮤직캠프 정산',
+          roundName: '뮤직캠프 정산',
+          isPersonalized: true,
+          targetAmount: 0,
+          surchargeAmount: 0,
+          memberStatus: result.member_status,
+          workState: latest.work_state,
+        });
+        if (cancelled) return;
+        if (res.syncMeta && onSheetsConfigChange) {
+          const updated: SheetsConfig = {
+            ...sheetsConfig,
+            sheetNames: sheetsConfig.sheetNames.includes(res.sheetName)
+              ? sheetsConfig.sheetNames
+              : [...sheetsConfig.sheetNames, res.sheetName],
+            lastSyncedAt: res.syncMeta.updatedAt,
+          };
+          saveSheetsConfig(updated);
+          onSheetsConfigChange(updated);
+        }
+        onSheetsSynced?.();
+        toast.success(`구글 시트 '${res.sheetName}' 탭에 자동 반영되었습니다.`);
+      } catch {
+        // ignore transient errors
+      } finally {
+        if (!cancelled) setSyncingSheet(false);
+      }
+    }, 2000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [hasUnsyncedChanges, appState.data_mode, result, loading]);
+
   useEffect(() => {
     if (!result || !pickedUnpaid) {
       setDmMessage('');

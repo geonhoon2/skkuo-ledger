@@ -111,7 +111,6 @@ function LedgerWorkspace({
   const [isSideNavCollapsed, setIsSideNavCollapsed] = useState(false);
   const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(false);
   const syncedWorkHashRef = useRef<string>('');
-  const autoPushingRef = useRef(false);
   const lastPullTsRef = useRef<number>(0);
   const [wipeProgress, setWipeProgress] = useState(0);
   const wipeTimerRef = useRef<number | null>(null);
@@ -145,7 +144,7 @@ function LedgerWorkspace({
 
   useEffect(() => () => cancelWipeHold(), []);
 
-  // 구글 시트 연결 중 수동 변경 발생 감지 → 1.5초 디바운스 백그라운드 자동 저장(sync_push)
+  // 구글 시트 연결 중 수동 변경 발생 감지 (각 활성 탭에서 2초 디바운스로 해당 시트 표 + _SKKUO_SYNC 자동 반영)
   useEffect(() => {
     if (!appState) return;
     if (appState.data_mode !== 'real' || !isSheetsReady(sheetsConfig)) {
@@ -158,37 +157,14 @@ function LedgerWorkspace({
       setHasUnsyncedChanges(false);
       return;
     }
-    const dirty = curHash !== syncedWorkHashRef.current;
-    setHasUnsyncedChanges(dirty);
-    if (!dirty) return;
-
-    const timer = window.setTimeout(async () => {
-      autoPushingRef.current = true;
-      try {
-        const latest = await api.getState();
-        const res = await sheetsSync.pushWorkState(sheetsConfig, latest.work_state);
-        syncedWorkHashRef.current = JSON.stringify(latest.work_state);
-        setHasUnsyncedChanges(false);
-        if (res.syncMeta?.updatedAt) {
-          const nextCfg: SheetsConfig = { ...sheetsConfig, lastSyncedAt: res.syncMeta.updatedAt };
-          saveSheetsConfig(nextCfg);
-          setSheetsConfig(nextCfg);
-        }
-      } catch {
-        // 구버전 Apps Script 또는 일시 네트워크 오류 시 미반영 상태 유지(수동 반영 안내)
-      } finally {
-        autoPushingRef.current = false;
-      }
-    }, 1500);
-
-    return () => window.clearTimeout(timer);
+    setHasUnsyncedChanges(curHash !== syncedWorkHashRef.current);
   }, [appState?.work_state, appState?.data_mode, sheetsConfig]);
 
   // 브라우저 탭 복귀(focus/visibilitychange) 시 상대방 최신 변경 기록 자동 동기화(sync_pull)
   useEffect(() => {
     const pullIfNewer = async () => {
       if (document.visibilityState === 'hidden') return;
-      if (autoPushingRef.current || hasUnsyncedChanges) return;
+      if (hasUnsyncedChanges) return;
       if (Date.now() - lastPullTsRef.current < 5000) return;
       const cfg = loadSheetsConfig();
       if (!isSheetsReady(cfg)) return;

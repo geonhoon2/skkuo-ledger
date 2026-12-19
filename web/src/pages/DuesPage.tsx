@@ -318,6 +318,60 @@ export function DuesPage({
     }
   }, [appState.data_mode, result, roundName]);
 
+  // 수동 변경 발생 시 2초 뒤 현재 차수 구글 시트 탭(표 + 수식 + _SKKUO_SYNC) 자동 반영
+  useEffect(() => {
+    if (
+      !hasUnsyncedChanges ||
+      appState.data_mode !== 'real' ||
+      !result ||
+      loading ||
+      syncingSheet ||
+      !sheetsConfig ||
+      !isSheetsReady(sheetsConfig)
+    ) {
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      if (cancelled) return;
+      setSyncingSheet(true);
+      try {
+        const latest = await api.getState();
+        const res = await sheetsSync.writeReconciliation(sheetsConfig, {
+          sheetName: roundName,
+          roundName,
+          isPersonalized: false,
+          targetAmount,
+          surchargeAmount,
+          memberStatus: result.member_status,
+          workState: latest.work_state,
+        });
+        if (cancelled) return;
+        if (res.syncMeta && onSheetsConfigChange) {
+          const updated: SheetsConfig = {
+            ...sheetsConfig,
+            sheetNames: sheetsConfig.sheetNames.includes(res.sheetName)
+              ? sheetsConfig.sheetNames
+              : [...sheetsConfig.sheetNames, res.sheetName],
+            lastSyncedAt: res.syncMeta.updatedAt,
+          };
+          saveSheetsConfig(updated);
+          onSheetsConfigChange(updated);
+        }
+        onSheetsSynced?.();
+        toast.success(`구글 시트 '${res.sheetName}' 탭에 자동 반영되었습니다.`);
+      } catch {
+        // 일시 오류 시 미반영 표시 유지 (수동 버튼으로 재시도 가능)
+      } finally {
+        if (!cancelled) setSyncingSheet(false);
+      }
+    }, 2000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [hasUnsyncedChanges, appState.data_mode, result, loading, roundName, targetAmount, surchargeAmount]);
+
   // Build reminder message
   const effectiveSurchargeNote =
     surchargeNote.trim() ||
