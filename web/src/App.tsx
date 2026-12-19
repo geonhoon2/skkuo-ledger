@@ -264,7 +264,7 @@ function LedgerWorkspace({
       appState?.data_mode === 'sample'
         ? '샘플 체험 모드의 수동 작업 기록을 초기화할까요?'
         : sheetsConnected
-          ? '⚠️ 잠깐! 지난 연주회 구글 시트를 [파일 → 사본 만들기]로 먼저 백업하셨나요?\n\n확인을 누르면:\n• 이 PC의 수동 완납·제외·카테고리 수정·명단 고정 기록이 초기화됩니다.\n• 연결된 구글 시트의 공유 동기화 기록(_SKKUO_SYNC)도 함께 비워집니다.\n(구글 시트 연결과 정산 결과 탭은 그대로 유지됩니다.)'
+          ? '⚠️ 잠깐! 지난 연주회 구글 시트를 [파일 → 사본 만들기]로 먼저 백업하셨나요?\n\n확인을 누르면:\n• 이 PC의 수동 완납·제외·카테고리 수정·명단 고정 기록이 초기화됩니다.\n• 연결된 구글 시트의 지난 연주회 탭(1차·2차·지출·후원 등)과 공유 기록이 모두 삭제되고 빈 [시트1] 1장만 남습니다.\n(구글 시트 연결은 유지되며, 실수로 지워도 구글 시트 [파일 → 버전 기록]에서 복구할 수 있습니다.)'
           : '⚠️ 새 연주회를 시작하기 전에 지난 연주회 정산 파일(엑셀·구글 시트 사본)을 백업하셨나요?\n\n수동 완납 반영, 회비 제외, 카테고리 수정 및 차수별 명단 고정 기록을 모두 초기화할까요?';
     const ok = window.confirm(message);
     if (!ok) return;
@@ -274,11 +274,22 @@ function LedgerWorkspace({
 
     if (sheetsConnected) {
       try {
-        await sheetsSync.resetSyncState(sheetsConfig);
-        toast.success('로컬 수동 기록과 구글 시트 동기화 기록(_SKKUO_SYNC)을 모두 초기화했습니다.');
+        const res = await sheetsSync.resetSyncState(sheetsConfig);
+        const updatedCfg: SheetsConfig = {
+          ...sheetsConfig,
+          sheetNames: res.sheetNames ?? ['시트1'],
+        };
+        saveSheetsConfig(updatedCfg);
+        setSheetsConfig(updatedCfg);
+        const delCnt = res.deletedSheets?.length ?? 0;
+        toast.success(
+          delCnt > 0
+            ? `초기화 완료! 구글 시트 이전 탭 ${delCnt}개를 정리하고 빈 [시트1]만 남겼습니다.`
+            : '로컬 수동 기록과 구글 시트 동기화 시트를 모두 초기화했습니다.',
+        );
       } catch {
         toast.warning(
-          '로컬 기록은 초기화되었으나, 구글 시트 동기화 초기화에 실패했습니다. (Apps Script를 최신 버전으로 배포하면 자동 지원됩니다)',
+          '로컬 기록은 초기화되었으나, 구글 시트 초기화에 실패했습니다. (Apps Script를 최신 버전으로 배포해 주세요)',
         );
       }
     } else {

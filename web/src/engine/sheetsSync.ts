@@ -205,7 +205,9 @@ export const sheetsSync = {
     callGas<SyncPullResponse>(cfg, { action: 'sync_pull' }),
 
   resetSyncState: (cfg: Pick<SheetsConfig, 'webAppUrl'>) =>
-    callGas<GasBaseResponse & { cleared: boolean }>(cfg, { action: 'reset_sync' }),
+    callGas<GasBaseResponse & { cleared: boolean; deletedSheets?: string[]; sheetNames?: string[] }>(cfg, {
+      action: 'reset_sync',
+    }),
 
   writeReconciliation: (
     cfg: SheetsConfig,

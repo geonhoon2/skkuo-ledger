@@ -374,14 +374,40 @@ function handleResetSync() {
   lock.waitLock(10000);
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var ws = ss.getSheetByName(SYNC_SHEET_NAME);
-    if (ws) {
-      var lastRow = ws.getLastRow();
+    // 1) 숨김 동기화 시트 비우기
+    var syncWs = ss.getSheetByName(SYNC_SHEET_NAME);
+    if (syncWs) {
+      var lastRow = syncWs.getLastRow();
       if (lastRow >= 2) {
-        ws.getRange(2, 1, lastRow - 1, 3).clearContent();
+        syncWs.getRange(2, 1, lastRow - 1, 3).clearContent();
       }
     }
-    return { ok: true, cleared: true };
+
+    // 2) 빈 '시트1' 1장 확보 후 이전 연주회 탭 전부 삭제
+    var baseName = "시트1";
+    var baseWs = ss.getSheetByName(baseName);
+    if (!baseWs) {
+      baseWs = ss.insertSheet(baseName);
+    } else {
+      baseWs.clear();
+    }
+
+    var allSheets = ss.getSheets();
+    var deleted = [];
+    for (var i = 0; i < allSheets.length; i++) {
+      var sh = allSheets[i];
+      var nm = sh.getName();
+      if (nm === SYNC_SHEET_NAME || nm === baseName) continue;
+      ss.deleteSheet(sh);
+      deleted.push(nm);
+    }
+
+    return {
+      ok: true,
+      cleared: true,
+      deletedSheets: deleted,
+      sheetNames: [baseName]
+    };
   } finally {
     lock.releaseLock();
   }
