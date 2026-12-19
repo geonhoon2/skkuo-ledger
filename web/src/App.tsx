@@ -142,15 +142,45 @@ function LedgerWorkspace({
   useEffect(() => () => cancelWipeHold(), []);
 
   useEffect(() => {
+    let cancelled = false;
     api
       .getState()
-      .then((s) => {
+      .then(async (s) => {
+        if (cancelled) return;
         setAppState(s);
         setRosterDraft(s.roster_text_raw || '');
+
+        // 실제 모드 + 구글 시트 연결 상태면 앱 열기/새로고침 시 최신 공유 작업상태 자동 동기화
+        const cfg = loadSheetsConfig();
+        if (s.data_mode === 'real' && isSheetsReady(cfg)) {
+          try {
+            const syncRes = await sheetsSync.pullWorkState(cfg);
+            if (cancelled) return;
+            if (
+              syncRes.hasSyncData &&
+              syncRes.workState &&
+              syncRes.updatedAt &&
+              syncRes.updatedAt !== cfg.lastSyncedAt
+            ) {
+              const merged = await api.importFromSheet({ workState: syncRes.workState });
+              if (cancelled) return;
+              setAppState(merged);
+              const nextCfg: SheetsConfig = { ...cfg, lastSyncedAt: syncRes.updatedAt };
+              saveSheetsConfig(nextCfg);
+              setSheetsConfig(nextCfg);
+              toast.info('구글 시트의 최신 공유 작업 기록을 자동으로 불러왔습니다.');
+            }
+          } catch {
+            // 오프라인·네트워크 일시 오류 시 조용히 로컬 캐시 유지
+          }
+        }
       })
       .catch((err) => {
-        toast.error(`서버 연결 실패: ${err.message}`);
+        if (!cancelled) toast.error(`서버 연결 실패: ${err.message}`);
       });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
