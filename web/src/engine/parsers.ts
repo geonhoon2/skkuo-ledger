@@ -34,13 +34,145 @@ const IGNORED_ROSTER_TOKENS = new Set([
   '단원명',
   '하차',
   '미참여',
+  '객원',
   '합계',
   '총원',
   '비고',
+  '번호',
+  '연번',
+  '순번',
+  'no',
+  'no.',
+  '파트',
+  '악기',
+  '학번',
+  '학과',
+  '전화번호',
+  '연락처',
   'none',
   'nan',
   '',
 ]);
+
+function isInvalidRosterName(name: string): boolean {
+  const s = name.trim();
+  if (!s) return true;
+  if (IGNORED_ROSTER_TOKENS.has(s.toLowerCase())) return true;
+  if (s.includes('하차') || s.includes('객원')) return true;
+  // 순수 숫자·번호('1', '12', '1.', '1번', '40기', 학번/전화번호 등) 제외
+  if (/^#?\d+(\.\d+)?\.?$/.test(s)) return true;
+  if (/^\d+(번|기|명|원|차)$/.test(s)) return true;
+  if (/^010[-\s]?\d{3,4}[-\s]?\d{4}$/.test(s)) return true;
+  return false;
+}
+
+/**
+ * 6자리/8자리 hex 색상이 주황색(객원 표시용)인지 HSL 기준으로 판별.
+ * - Google Sheets·Excel 기본 주황 팔레트(#FF9900, #F6B26B, #F9CB9C, #FCE5CD, #ED7D31, #F4B084, #FCE4D6 등): H 10°~40°
+ * - 기존 정단원 체크용 노란색(#FFF2CC: H 44.7°, #FFFF00: H 60°)은 제외하지 않음.
+ */
+export function isOrangeHex(hexRaw: string | null | undefined): boolean {
+  if (!hexRaw) return false;
+  let hex = hexRaw.trim().replace(/^#/, '').toUpperCase();
+  if (hex.length === 8) hex = hex.slice(2);
+  if (!/^[0-9A-F]{6}$/.test(hex)) return false;
+  if (hex === '000000' || hex === 'FFFFFF') return false;
+
+  const r = parseInt(hex.slice(0, 2), 16) / 255;
+  const g = parseInt(hex.slice(2, 4), 16) / 255;
+  const b = parseInt(hex.slice(4, 6), 16) / 255;
+
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  if (d === 0) return false;
+
+  const l = (max + min) / 2;
+  const s = d / (1 - Math.abs(2 * l - 1));
+
+  let h = 0;
+  if (max === r) h = ((g - b) / d) % 6;
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  h = Math.round(h * 60);
+  if (h < 0) h += 360;
+
+  return h >= 10 && h <= 40 && s >= 0.3 && l >= 0.2 && l <= 0.93;
+}
+
+/**
+ * .xlsx 내부의 xl/styles.xml + 해당 시트 XML에서 셀별 배경색(6자리 RGB)을 추출.
+ * (SheetJS 커뮤니티 버전이 생략하는 셀 fill 색상을 JSZip으로 정확히 읽어냄)
+ */
+async function extractSheetFillColors(raw: Uint8Array, sheetIdx0: number): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  try {
+    const zip = await JSZip.loadAsync(raw);
+    const stylesXml = await zip.file('xl/styles.xml')?.async('string');
+    if (!stylesXml) return result;
+
+    // 1) <fills> 목록에서 각 fill의 fgColor/bgColor rgb 추출
+    const fillsMatch = stylesXml.match(/<fills\b[^>]*>([\s\S]*?)<\/fills>/);
+    const fillHexes: Array<string | null> = [];
+    if (fillsMatch) {
+      const fillBlocks = fillsMatch[1].match(/<fill\b[^>]*>[\s\S]*?<\/fill>/g) ?? [];
+      for (const block of fillBlocks) {
+        const fg = block.match(/<fgColor\b[^>]*\brgb="([0-9A-Fa-f]{6,8})"/);
+        const bg = block.match(/<bgColor\b[^>]*\brgb="([0-9A-Fa-f]{6,8})"/);
+        const rgb = fg?.[1] ?? bg?.[1] ?? null;
+        if (rgb && !/^00000000$/i.test(rgb)) {
+          fillHexes.push(rgb.length === 8 ? rgb.slice(2).toUpperCase() : rgb.toUpperCase());
+        } else {
+          fillHexes.push(null);
+        }
+      }
+    }
+
+    // 2) <cellXfs>에서 스타일 인덱스(s) -> fillId 매핑
+    const xfsMatch = stylesXml.match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/);
+    const xfToHex: Array<string | null> = [];
+    if (xfsMatch) {
+      const xfTags = xfsMatch[1].match(/<xf\b[^>]*>/g) ?? [];
+      for (const tag of xfTags) {
+        const fid = tag.match(/\bfillId="(\d+)"/);
+        const idx = fid ? Number(fid[1]) : -1;
+        xfToHex.push(idx >= 0 ? (fillHexes[idx] ?? null) : null);
+      }
+    }
+
+    // 3) sheetIdx0에 해당하는 실제 worksheet XML 경로 탐색
+    let sheetPath = `xl/worksheets/sheet${sheetIdx0 + 1}.xml`;
+    const wbXml = await zip.file('xl/workbook.xml')?.async('string');
+    const relsXml = await zip.file('xl/_rels/workbook.xml.rels')?.async('string');
+    if (wbXml && relsXml) {
+      const sheetTags = wbXml.match(/<sheet\b[^>]*>/g) ?? [];
+      const targetTag = sheetTags[sheetIdx0];
+      const ridMatch = targetTag?.match(/r:id="([^"]+)"/);
+      if (ridMatch) {
+        const rid = ridMatch[1];
+        const relRegex = new RegExp(`<Relationship\\b[^>]*Id="${rid}"[^>]*Target="([^"]+)"`);
+        const relMatch = relsXml.match(relRegex);
+        if (relMatch) {
+          const t = relMatch[1].replace(/^\/+/, '');
+          sheetPath = t.startsWith('xl/') ? t : `xl/${t}`;
+        }
+      }
+    }
+
+    const sheetXml = await zip.file(sheetPath)?.async('string');
+    if (!sheetXml) return result;
+
+    const cellRegex = /<c\b[^>]*\br="([A-Z]+\d+)"[^>]*\bs="(\d+)"/g;
+    let m: RegExpExecArray | null;
+    while ((m = cellRegex.exec(sheetXml)) !== null) {
+      const hex = xfToHex[Number(m[2])];
+      if (hex) result.set(m[1], hex);
+    }
+  } catch {
+    // non-xlsx or malformed archive — gracefully return empty map
+  }
+  return result;
+}
 
 function normalizeRgb(_match: string, valRaw: string): string {
   const val = valRaw.trim().replace(/^#/, '').toUpperCase();
@@ -313,18 +445,57 @@ export async function parseRosterExcel(
   }
 
   const rows = sheetToRows(wb.Sheets[selectedSheet]);
-  const r0 = rows[0] ?? [];
-  const r1 = rows[1] ?? [];
-  const row1 = [0, 1, 2, 3, 4].map((c) => cellStr(r0[c]));
+  const sheetIdx0 = Math.max(0, sheets.indexOf(selectedSheet));
+  const fillColors = await extractSheetFillColors(raw, sheetIdx0);
 
-  const isTwoCol =
-    ['이름', '성명', '단원명'].includes(row1[2]) ||
-    row1[3].includes('차(') ||
-    row1[3].includes('회비') ||
-    (r1[2] !== null && r1[2] !== undefined && looksLikeKoreanName(cellStr(r1[2])));
+  // 1) 상위 5행에서 '이름'/'성명'/'단원명' 헤더 열 자동 탐색
+  let headerRowIdx = -1;
+  let detectedNameCols: number[] = [];
+  for (let r = 0; r < Math.min(5, rows.length); r++) {
+    const row = rows[r] ?? [];
+    const cols: number[] = [];
+    row.forEach((cell, c) => {
+      if (['이름', '성명', '단원명'].includes(cellStr(cell))) {
+        cols.push(c);
+      }
+    });
+    if (cols.length > 0) {
+      headerRowIdx = r;
+      detectedNameCols = cols;
+      break;
+    }
+  }
 
-  const nameCols = isTwoCol ? [0, 2] : [0];
-  const startRow = ['이름', '성명', '단원명'].includes(row1[0]) || row1[1].includes('회비') ? 1 : 0;
+  let nameCols: number[];
+  let startRow: number;
+
+  if (detectedNameCols.length > 0) {
+    // 예: 1행에 '이름 | 1차(70,000) | (빈칸) | 1차(70,000)'처럼 C1이 비어있는 SKKUO 2단 명단도 보완
+    const hRow = rows[headerRowIdx] ?? [];
+    const nextRow = rows[headerRowIdx + 1] ?? [];
+    if (
+      detectedNameCols.length === 1 &&
+      detectedNameCols[0] === 0 &&
+      (cellStr(hRow[3]).includes('차(') ||
+        cellStr(hRow[3]).includes('회비') ||
+        looksLikeKoreanName(cellStr(nextRow[2])))
+    ) {
+      nameCols = [0, 2];
+    } else {
+      nameCols = detectedNameCols;
+    }
+    startRow = headerRowIdx + 1;
+  } else {
+    const r0 = rows[0] ?? [];
+    const r1 = rows[1] ?? [];
+    const row1 = [0, 1, 2, 3, 4].map((c) => cellStr(r0[c]));
+    const isTwoCol =
+      row1[3].includes('차(') ||
+      row1[3].includes('회비') ||
+      (r1[2] !== null && r1[2] !== undefined && looksLikeKoreanName(cellStr(r1[2])));
+    nameCols = isTwoCol ? [0, 2] : [0];
+    startRow = row1[1].includes('회비') ? 1 : 0;
+  }
 
   const members: string[] = [];
   const memberSet = new Set<string>();
@@ -341,12 +512,22 @@ export async function parseRosterExcel(
     }
     emptyStreak = 0;
 
-    for (const v of vals) {
+    for (const c of nameCols) {
+      const v = row[c];
       if (v === null || v === undefined) continue;
       const name = cellStr(v);
       if (!name) continue;
-      if (IGNORED_ROSTER_TOKENS.has(name.toLowerCase()) || name.includes('하차')) {
-        if (name && name !== '이름' && name !== '성명') {
+
+      // 주황색 셀(객원) 자동 제외
+      const cellAddr = XLSX.utils.encode_cell({ r, c });
+      const cellHex = fillColors.get(cellAddr);
+      if (isOrangeHex(cellHex)) {
+        excluded.push(`${name}(객원)`);
+        continue;
+      }
+
+      if (isInvalidRosterName(name)) {
+        if (name.includes('하차') || name.includes('객원')) {
           excluded.push(name);
         }
         continue;
@@ -367,7 +548,7 @@ export function parseRosterText(rawText: string): string[] {
   const seen = new Set<string>();
   for (const tok of tokens) {
     const name = tok.trim();
-    if (!name || IGNORED_ROSTER_TOKENS.has(name.toLowerCase()) || name.includes('하차')) {
+    if (isInvalidRosterName(name)) {
       continue;
     }
     if (!seen.has(name)) {

@@ -12,10 +12,40 @@
 
 var SYNC_SHEET_NAME = "_SKKUO_SYNC";
 var IGNORED_TOKENS = {
-  "이름": true, "성명": true, "단원명": true, "하차": true,
+  "이름": true, "성명": true, "단원명": true, "하차": true, "객원": true,
   "미참여": true, "합계": true, "총원": true, "비고": true,
+  "번호": true, "연번": true, "순번": true, "no": true, "no.": true,
+  "파트": true, "악기": true, "학번": true, "학과": true, "연락처": true, "전화번호": true,
   "none": true, "nan": true, "": true
 };
+
+function isInvalidRosterName(name) {
+  var s = String(name || "").trim();
+  if (!s) return true;
+  if (IGNORED_TOKENS[s.toLowerCase()]) return true;
+  if (s.indexOf("하차") >= 0 || s.indexOf("객원") >= 0) return true;
+  if (/^#?\d+(\.\d+)?\.?$/.test(s)) return true;
+  if (/^\d+(번|기|명|원|차)$/.test(s)) return true;
+  return false;
+}
+
+function isOrangeHex(hexRaw) {
+  if (!hexRaw) return false;
+  var hex = String(hexRaw).trim().replace(/^#/, "").toUpperCase();
+  if (hex.length === 8) hex = hex.slice(2);
+  if (!/^[0-9A-F]{6}$/.test(hex) || hex === "000000" || hex === "FFFFFF") return false;
+  var r = parseInt(hex.slice(0, 2), 16) / 255;
+  var g = parseInt(hex.slice(2, 4), 16) / 255;
+  var b = parseInt(hex.slice(4, 6), 16) / 255;
+  var max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  if (d === 0) return false;
+  var l = (max + min) / 2;
+  var s = d / (1 - Math.abs(2 * l - 1));
+  var h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = Math.round(h * 60);
+  if (h < 0) h += 360;
+  return h >= 10 && h <= 40 && s >= 0.3 && l >= 0.2 && l <= 0.93;
+}
 
 function doGet() {
   return jsonOut({ ok: true, service: "skkuo-ledger-sheets-bridge", version: "1.0" });
@@ -82,7 +112,9 @@ function handleReadRoster(req) {
   }
 
   var mode = String(req.mode || "dues"); // "dues" | "music_camp"
-  var values = ws.getDataRange().getValues();
+  var dataRange = ws.getDataRange();
+  var values = dataRange.getValues();
+  var backgrounds = dataRange.getBackgrounds();
   if (!values || values.length === 0) {
     return { ok: false, error: "선택한 시트에 데이터가 없습니다." };
   }
@@ -91,22 +123,49 @@ function handleReadRoster(req) {
     return readPersonalizedTargets(values, ws.getName(), req.amountColName || "");
   }
 
-  // SKKUO 2단 명단(A열 + C열) 또는 1단 명단(A열) 자동 판별
-  var r0 = values[0] || [];
-  var r1 = values[1] || [];
-  var c0 = String(r0[0] || "").trim();
-  var c1 = String(r0[1] || "").trim();
-  var c2 = String(r0[2] || "").trim();
-  var c3 = String(r0[3] || "").trim();
-  var r1c2 = String(r1[2] || "").trim();
+  // 상위 5행에서 '이름'/'성명'/'단원명' 헤더 열 자동 탐색
+  var headerRowIdx = -1;
+  var detectedCols = [];
+  for (var hr = 0; hr < Math.min(5, values.length); hr++) {
+    var hRow = values[hr] || [];
+    var cols = [];
+    for (var hc = 0; hc < hRow.length; hc++) {
+      var hv = String(hRow[hc] || "").trim();
+      if (hv === "이름" || hv === "성명" || hv === "단원명") cols.push(hc);
+    }
+    if (cols.length > 0) {
+      headerRowIdx = hr;
+      detectedCols = cols;
+      break;
+    }
+  }
 
-  var isTwoCol = (
-    c2 === "이름" || c2 === "성명" || c2 === "단원명" ||
-    c3.indexOf("차(") >= 0 || c3.indexOf("회비") >= 0 ||
-    /^[가-힣]{2,4}$/.test(r1c2)
-  );
-  var nameCols = isTwoCol ? [0, 2] : [0];
-  var startRow = (c0 === "이름" || c0 === "성명" || c0 === "단원명" || c1.indexOf("회비") >= 0) ? 1 : 0;
+  var nameCols;
+  var startRow;
+  if (detectedCols.length > 0) {
+    var hr0 = values[headerRowIdx] || [];
+    var hrNext = values[headerRowIdx + 1] || [];
+    if (
+      detectedCols.length === 1 && detectedCols[0] === 0 &&
+      (String(hr0[3] || "").indexOf("차(") >= 0 ||
+        String(hr0[3] || "").indexOf("회비") >= 0 ||
+        /^[가-힣]{2,4}$/.test(String(hrNext[2] || "").trim()))
+    ) {
+      nameCols = [0, 2];
+    } else {
+      nameCols = detectedCols;
+    }
+    startRow = headerRowIdx + 1;
+  } else {
+    var r0 = values[0] || [];
+    var r1 = values[1] || [];
+    var c1 = String(r0[1] || "").trim();
+    var c3 = String(r0[3] || "").trim();
+    var r1c2 = String(r1[2] || "").trim();
+    var isTwoCol = (c3.indexOf("차(") >= 0 || c3.indexOf("회비") >= 0 || /^[가-힣]{2,4}$/.test(r1c2));
+    nameCols = isTwoCol ? [0, 2] : [0];
+    startRow = c1.indexOf("회비") >= 0 ? 1 : 0;
+  }
 
   var members = [];
   var seen = {};
@@ -115,6 +174,7 @@ function handleReadRoster(req) {
 
   for (var r = startRow; r < values.length; r++) {
     var row = values[r] || [];
+    var bgRow = backgrounds[r] || [];
     var allEmpty = true;
     for (var i = 0; i < nameCols.length; i++) {
       if (String(row[nameCols[i]] || "").trim() !== "") {
@@ -130,10 +190,16 @@ function handleReadRoster(req) {
     emptyStreak = 0;
 
     for (var j = 0; j < nameCols.length; j++) {
-      var name = String(row[nameCols[j]] || "").trim();
+      var colIdx = nameCols[j];
+      var name = String(row[colIdx] || "").trim();
       if (!name) continue;
-      if (IGNORED_TOKENS[name.toLowerCase()] || name.indexOf("하차") >= 0) {
-        if (name !== "이름" && name !== "성명") excludedCount++;
+      // 주황색 셀(객원) 자동 제외
+      if (isOrangeHex(bgRow[colIdx])) {
+        excludedCount++;
+        continue;
+      }
+      if (isInvalidRosterName(name)) {
+        if (name.indexOf("하차") >= 0 || name.indexOf("객원") >= 0) excludedCount++;
         continue;
       }
       if (!seen[name]) {
