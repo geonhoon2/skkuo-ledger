@@ -61,6 +61,7 @@ let realBankParsed: ParsedBankResult | null = null;
 // 샘플 체험 모드 전용 작업 상태 (실제 파일 work_state 오염 원천 차단)
 let sampleManualLinks: Record<number, ManualLinkEntry> = {};
 let sampleIgnoredTxIds: number[] = [];
+let sampleDuesOverrides: Record<string, 'paid' | 'unpaid'> = {};
 
 let realRosterSlot: CachedSlotBytes | null = null;
 let realMcSlot: CachedSlotBytes | null = null;
@@ -328,6 +329,8 @@ async function buildStatePayload(): Promise<AppStatePayload> {
     metaState.data_mode === 'sample' ? sampleManualLinks : metaState.manual_links;
   const activeIgnoredIds =
     metaState.data_mode === 'sample' ? sampleIgnoredTxIds : metaState.ignored_tx_ids;
+  const activeDuesOverrides =
+    metaState.data_mode === 'sample' ? sampleDuesOverrides : metaState.dues_member_overrides;
 
   return {
     data_mode: metaState.data_mode,
@@ -350,7 +353,7 @@ async function buildStatePayload(): Promise<AppStatePayload> {
       ignored_tx_ids: [...activeIgnoredIds].sort((a, b) => a - b),
       mc_manual_links: serializeLinks(metaState.mc_manual_links),
       mc_ignored_tx_ids: [...metaState.mc_ignored_tx_ids].sort((a, b) => a - b),
-      dues_member_overrides: { ...metaState.dues_member_overrides },
+      dues_member_overrides: { ...activeDuesOverrides },
       mc_member_overrides: { ...metaState.mc_member_overrides },
       expense_cat_overrides: Object.fromEntries(
         Object.entries(metaState.expense_cat_overrides).map(([k, v]) => [String(k), v]),
@@ -634,6 +637,7 @@ export const api = {
     await ensureInitialized();
     sampleManualLinks = {};
     sampleIgnoredTxIds = [];
+    sampleDuesOverrides = {};
     metaState.manual_links = {};
     metaState.ignored_tx_ids = [];
     metaState.mc_manual_links = {};
@@ -654,6 +658,14 @@ export const api = {
     status: 'paid' | 'unpaid' | null,
   ): Promise<AppStatePayload> => {
     await ensureInitialized();
+    if (metaState.data_mode === 'sample' && scope === 'dues') {
+      if (status === null) {
+        delete sampleDuesOverrides[key];
+      } else {
+        sampleDuesOverrides[key] = status;
+      }
+      return buildStatePayload();
+    }
     const target = scope === 'dues' ? metaState.dues_member_overrides : metaState.mc_member_overrides;
     if (status === null) {
       delete target[key];
@@ -755,8 +767,10 @@ export const api = {
     const endDate = payload.end_date || bankParsed.meta.max_date;
 
     const roundPrefix = `${payload.round_name}::`;
+    const activeDuesOverrides =
+      metaState.data_mode === 'sample' ? sampleDuesOverrides : metaState.dues_member_overrides;
     const roundOverrides: Record<string, 'paid' | 'unpaid'> = {};
-    for (const [k, v] of Object.entries(metaState.dues_member_overrides)) {
+    for (const [k, v] of Object.entries(activeDuesOverrides)) {
       if (k.startsWith(roundPrefix)) {
         roundOverrides[k.slice(roundPrefix.length)] = v;
       }

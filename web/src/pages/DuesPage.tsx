@@ -58,7 +58,7 @@ import { useIsNarrow } from '../hooks';
 import { ReviewQueue } from '../components/ReviewQueue';
 import type { AppStatePayload, DuesReconcileResponse, MemberStatusRow } from '../types';
 
-type PresetId = 'custom' | 'r1' | 'r2' | 'r3';
+type PresetId = 'r1' | 'r2' | 'r3' | 'custom';
 
 function clampDate(d: string, minD: string, maxD: string): string {
   if (!minD || !maxD) return d;
@@ -89,13 +89,17 @@ export function DuesPage({
   const maxD = appState.bank.max_date;
 
   const [preset, setPreset] = useState<PresetId>(() =>
-    appState.data_mode === 'sample' ? 'r2' : 'custom',
+    appState.data_mode === 'sample' ? 'r2' : 'r1',
   );
   const [roundName, setRoundName] = useState(
-    appState.data_mode === 'sample' ? '2차 연주회비' : '연주회비 정산',
+    appState.data_mode === 'sample' ? '2차 연주회비' : '1차 연주회비',
   );
-  const [targetAmount, setTargetAmount] = useState(50000);
-  const [surchargeAmount, setSurchargeAmount] = useState(5000);
+  const [targetAmount, setTargetAmount] = useState(() =>
+    appState.data_mode === 'sample' ? 50000 : 70000,
+  );
+  const [surchargeAmount, setSurchargeAmount] = useState(() =>
+    appState.data_mode === 'sample' ? 5000 : 7000,
+  );
   const [tolerance, setTolerance] = useState(0);
   const [startDate, setStartDate] = useState(() =>
     appState.data_mode === 'sample' ? clampDate('2026-09-03', minD, maxD) : minD,
@@ -147,29 +151,30 @@ export function DuesPage({
   const applyPreset = (nextPreset: string) => {
     const p = nextPreset as PresetId;
     setPreset(p);
+    const isSample = appState.data_mode === 'sample';
     if (p === 'r1') {
       setRoundName('1차 연주회비');
       setTargetAmount(70000);
       setSurchargeAmount(7000);
       setTolerance(0);
-      setStartDate(clampDate('2026-07-28', minD, maxD));
-      setEndDate(clampDate('2026-08-08', minD, maxD));
+      setStartDate(isSample ? clampDate('2026-07-28', minD, maxD) : minD);
+      setEndDate(isSample ? clampDate('2026-08-08', minD, maxD) : maxD);
     } else if (p === 'r2') {
       setRoundName('2차 연주회비');
       setTargetAmount(50000);
       setSurchargeAmount(5000);
       setTolerance(0);
-      setStartDate(clampDate('2026-09-03', minD, maxD));
-      setEndDate(clampDate('2026-09-11', minD, maxD));
+      setStartDate(isSample ? clampDate('2026-09-03', minD, maxD) : minD);
+      setEndDate(isSample ? clampDate('2026-09-11', minD, maxD) : maxD);
     } else if (p === 'r3') {
       setRoundName('3차 연주회비');
       setTargetAmount(54800);
       setSurchargeAmount(5480);
       setTolerance(0);
-      setStartDate(clampDate('2026-09-15', minD, maxD));
-      setEndDate(clampDate('2026-09-25', minD, maxD));
+      setStartDate(isSample ? clampDate('2026-09-15', minD, maxD) : minD);
+      setEndDate(isSample ? clampDate('2026-09-25', minD, maxD) : maxD);
     } else {
-      setRoundName('연주회비 정산');
+      setRoundName('기타 회비 정산');
       setTargetAmount(50000);
       setSurchargeAmount(5000);
       setTolerance(0);
@@ -594,10 +599,10 @@ export function DuesPage({
                   onChange={(v) => v && applyPreset(v)}
                   size="sm"
                   options={[
-                    { value: 'custom', label: '직접 입력' },
                     { value: 'r1', label: '1차 연주회비' },
                     { value: 'r2', label: '2차 연주회비' },
                     { value: 'r3', label: '3차 연주회비' },
+                    { value: 'custom', label: '기타(직접 입력)' },
                   ]}
                 />
               ) : (
@@ -607,10 +612,10 @@ export function DuesPage({
                 onChange={applyPreset}
                 size="sm"
               >
-                <SegmentedControlItem value="custom" label="직접 입력" />
                 <SegmentedControlItem value="r1" label="1차 연주회비" />
                 <SegmentedControlItem value="r2" label="2차 연주회비" />
                 <SegmentedControlItem value="r3" label="3차 연주회비" />
+                <SegmentedControlItem value="custom" label="기타(직접 입력)" />
               </SegmentedControl>
               )}
             </HStack>
