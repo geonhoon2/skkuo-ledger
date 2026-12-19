@@ -58,6 +58,10 @@ let metaState: PersistedMetaState = defaultPersistedMeta();
 let realBankSlot: CachedSlotBytes | null = null;
 let realBankParsed: ParsedBankResult | null = null;
 
+// 샘플 체험 모드 전용 작업 상태 (실제 파일 work_state 오염 원천 차단)
+let sampleManualLinks: Record<number, ManualLinkEntry> = {};
+let sampleIgnoredTxIds: number[] = [];
+
 let realRosterSlot: CachedSlotBytes | null = null;
 let realMcSlot: CachedSlotBytes | null = null;
 let mcAmountsCache: number[] = [];
@@ -320,6 +324,11 @@ async function buildStatePayload(): Promise<AppStatePayload> {
   const { info: rosterInfo } = await getActiveRoster();
   const mcInfo = await getMcInfo();
 
+  const activeManualLinks =
+    metaState.data_mode === 'sample' ? sampleManualLinks : metaState.manual_links;
+  const activeIgnoredIds =
+    metaState.data_mode === 'sample' ? sampleIgnoredTxIds : metaState.ignored_tx_ids;
+
   return {
     data_mode: metaState.data_mode,
     roster_input_mode: metaState.roster_input_mode,
@@ -337,8 +346,8 @@ async function buildStatePayload(): Promise<AppStatePayload> {
     music_camp: mcInfo,
     default_exclude_keywords: [...DEFAULT_EXCLUDE_KEYWORDS],
     work_state: {
-      manual_links: serializeLinks(metaState.manual_links),
-      ignored_tx_ids: [...metaState.ignored_tx_ids].sort((a, b) => a - b),
+      manual_links: serializeLinks(activeManualLinks),
+      ignored_tx_ids: [...activeIgnoredIds].sort((a, b) => a - b),
       mc_manual_links: serializeLinks(metaState.mc_manual_links),
       mc_ignored_tx_ids: [...metaState.mc_ignored_tx_ids].sort((a, b) => a - b),
       dues_member_overrides: { ...metaState.dues_member_overrides },
@@ -416,6 +425,17 @@ export const api = {
     await ensureInitialized();
     const bytes = new Uint8Array(await file.arrayBuffer());
     const parsed = await parseWooriBankExcel(bytes, file.name);
+    const prevMinDate = realBankParsed?.meta.min_date ?? '';
+    // 다른 시작일(다른 기간)의 거래내역 파일로 교체되면 기존 tx_id 기반 수동 링크/제외 기록이
+    // 새 파일의 엉뚱한 거래번호와 충돌하므로 자동 초기화 (같은 시작일 누적 파일은 보존)
+    if (!prevMinDate || prevMinDate !== parsed.meta.min_date) {
+      metaState.manual_links = {};
+      metaState.ignored_tx_ids = [];
+      metaState.mc_manual_links = {};
+      metaState.mc_ignored_tx_ids = [];
+      metaState.expense_cat_overrides = {};
+      metaState.income_cat_overrides = {};
+    }
     realBankSlot = { filename: file.name, bytes };
     realBankParsed = parsed;
     metaState.data_mode = 'real';
@@ -546,6 +566,11 @@ export const api = {
   manualLink: async (scope: 'dues' | 'mc', tx_id: number, member: string, amount: number): Promise<AppStatePayload> => {
     await ensureInitialized();
     const entry: ManualLinkEntry = { member, amount: Math.trunc(amount) };
+    if (metaState.data_mode === 'sample' && scope === 'dues') {
+      sampleManualLinks[tx_id] = entry;
+      sampleIgnoredTxIds = sampleIgnoredTxIds.filter((id) => id !== tx_id);
+      return buildStatePayload();
+    }
     if (scope === 'dues') {
       metaState.manual_links[tx_id] = entry;
       metaState.ignored_tx_ids = metaState.ignored_tx_ids.filter((id) => id !== tx_id);
@@ -559,6 +584,15 @@ export const api = {
 
   ignoreTx: async (scope: 'dues' | 'mc', tx_ids: number[]): Promise<AppStatePayload> => {
     await ensureInitialized();
+    if (metaState.data_mode === 'sample' && scope === 'dues') {
+      const set = new Set(sampleIgnoredTxIds);
+      for (const id of tx_ids) {
+        set.add(id);
+        delete sampleManualLinks[id];
+      }
+      sampleIgnoredTxIds = Array.from(set);
+      return buildStatePayload();
+    }
     if (scope === 'dues') {
       const set = new Set(metaState.ignored_tx_ids);
       for (const id of tx_ids) {
@@ -580,6 +614,11 @@ export const api = {
 
   undoWork: async (scope: 'dues' | 'mc', tx_id: number): Promise<AppStatePayload> => {
     await ensureInitialized();
+    if (metaState.data_mode === 'sample' && scope === 'dues') {
+      delete sampleManualLinks[tx_id];
+      sampleIgnoredTxIds = sampleIgnoredTxIds.filter((id) => id !== tx_id);
+      return buildStatePayload();
+    }
     if (scope === 'dues') {
       delete metaState.manual_links[tx_id];
       metaState.ignored_tx_ids = metaState.ignored_tx_ids.filter((id) => id !== tx_id);
@@ -593,6 +632,8 @@ export const api = {
 
   resetWork: async (): Promise<AppStatePayload> => {
     await ensureInitialized();
+    sampleManualLinks = {};
+    sampleIgnoredTxIds = [];
     metaState.manual_links = {};
     metaState.ignored_tx_ids = [];
     metaState.mc_manual_links = {};
@@ -721,6 +762,11 @@ export const api = {
       }
     }
 
+    const activeLinks =
+      metaState.data_mode === 'sample' ? sampleManualLinks : metaState.manual_links;
+    const activeIgnored =
+      metaState.data_mode === 'sample' ? sampleIgnoredTxIds : metaState.ignored_tx_ids;
+
     const clusters = detectDepositClusters(bankParsed.txs, payload.target_amount, payload.surcharge_amount);
     const res = reconcilePayments(bankParsed.txs, roster, {
       round_name: payload.round_name,
@@ -731,8 +777,8 @@ export const api = {
       end_date: endDate,
       exclude_keywords: payload.exclude_keywords,
       auto_hide_non_roster_excluded: payload.auto_hide_non_roster_excluded,
-      manual_links: metaState.manual_links,
-      ignored_tx_ids: new Set(metaState.ignored_tx_ids),
+      manual_links: activeLinks,
+      ignored_tx_ids: new Set(activeIgnored),
       member_overrides: roundOverrides,
     });
 
