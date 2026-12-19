@@ -22,6 +22,7 @@ import { VStack } from '@astryxdesign/core/VStack';
 import {
   BarChart3,
   ClipboardCheck,
+  Cloud,
   Command as CommandIcon,
   Database,
   ExternalLink,
@@ -100,6 +101,7 @@ function LedgerWorkspace({
   const [sheetsConfig, setSheetsConfig] = useState<SheetsConfig>(loadSheetsConfig);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [searchSeed, setSearchSeed] = useState('');
+  const [isSideNavCollapsed, setIsSideNavCollapsed] = useState(false);
 
   const bankInputRef = useRef<HTMLInputElement | null>(null);
   const rosterInputRef = useRef<HTMLInputElement | null>(null);
@@ -255,51 +257,90 @@ function LedgerWorkspace({
 
   const sideNav = (
     <SideNav
-      collapsible={{ defaultIsCollapsed: false, hasButton: true, buttonLabel: '사이드바 접기' }}
+      collapsible={{
+        isCollapsed: isSideNavCollapsed,
+        onCollapsedChange: setIsSideNavCollapsed,
+        hasButton: true,
+        buttonLabel: isSideNavCollapsed ? '사이드바 펼치기' : '사이드바 접기',
+      }}
       resizable={{ defaultWidth: 264, minWidth: 236, maxWidth: 320 }}
       header={
-        <HStack gap={2} align="center" padding={2}>
-          <img src={skkuoEmblem} alt="SKKUO 공식 심볼" width={36} height={36} style={{ display: 'block', objectFit: 'contain' }} />
-          <VStack gap={0}>
-            <Text type="large" size="xl" weight="bold" style={SERIF_STYLE}>
-              SKKUO
-            </Text>
-            <Text type="supporting" color="secondary" size="xsm">
-              회계 장부 · Sungkyunkwan Univ. Orchestra
-            </Text>
-          </VStack>
-        </HStack>
+        isSideNavCollapsed ? (
+          <HStack align="center" justify="center" paddingBlock={2} width="100%">
+            <img
+              src={skkuoEmblem}
+              alt="SKKUO 공식 심볼"
+              width={30}
+              height={30}
+              style={{ display: 'block', objectFit: 'contain' }}
+            />
+          </HStack>
+        ) : (
+          <HStack gap={2} align="center" padding={2}>
+            <img src={skkuoEmblem} alt="SKKUO 공식 심볼" width={36} height={36} style={{ display: 'block', objectFit: 'contain' }} />
+            <VStack gap={0}>
+              <Text type="large" size="xl" weight="bold" style={SERIF_STYLE}>
+                SKKUO
+              </Text>
+              <Text type="supporting" color="secondary" size="xsm">
+                회계 장부 · Sungkyunkwan Univ. Orchestra
+              </Text>
+            </VStack>
+          </HStack>
+        )
       }
       footer={
-        <VStack gap={2} padding={2}>
-          <HStack gap={1.5}>
-            <Button
+        isSideNavCollapsed ? (
+          <VStack gap={1} align="center" paddingBlock={2}>
+            <IconButton
               label="초기화"
-              variant="secondary"
-              size="sm"
-              width="50%"
-              icon={<RotateCcw size={13} />}
-              isDisabled={manualTotal === 0}
-              onClick={handleResetWork}
               tooltip="수동 완납 반영·회비 제외 기록만 초기화합니다."
-            />
-            <Button
-              label="전체 삭제"
+              icon={<RotateCcw size={15} />}
               variant="ghost"
               size="sm"
-              width="50%"
-              icon={<Trash2 size={13} />}
-              onClick={handleWipeAll}
-              tooltip="기억된 업로드 파일과 기록을 내 PC에서 즉시 삭제합니다."
+              isDisabled={manualTotal === 0}
+              onClick={handleResetWork}
             />
-          </HStack>
-          <HStack gap={1.5} align="center" justify="center">
-            <Lock size={12} />
-            <Text type="supporting" color="secondary" size="xsm">
-              로컬 메모리 전용 · 외부 전송 없음
-            </Text>
-          </HStack>
-        </VStack>
+            <IconButton
+              label="전체 삭제"
+              tooltip="기억된 업로드 파일과 기록을 내 PC에서 즉시 삭제합니다."
+              icon={<Trash2 size={15} />}
+              variant="ghost"
+              size="sm"
+              onClick={handleWipeAll}
+            />
+          </VStack>
+        ) : (
+          <VStack gap={2} padding={2}>
+            <HStack gap={1.5}>
+              <Button
+                label="초기화"
+                variant="secondary"
+                size="sm"
+                width="50%"
+                icon={<RotateCcw size={13} />}
+                isDisabled={manualTotal === 0}
+                onClick={handleResetWork}
+                tooltip="수동 완납 반영·회비 제외 기록만 초기화합니다."
+              />
+              <Button
+                label="전체 삭제"
+                variant="ghost"
+                size="sm"
+                width="50%"
+                icon={<Trash2 size={13} />}
+                onClick={handleWipeAll}
+                tooltip="기억된 업로드 파일과 기록을 내 PC에서 즉시 삭제합니다."
+              />
+            </HStack>
+            <HStack gap={1.5} align="center" justify="center">
+              <Lock size={12} />
+              <Text type="supporting" color="secondary" size="xsm">
+                로컬 메모리 전용 · 외부 전송 없음
+              </Text>
+            </HStack>
+          </VStack>
+        )
       }
     >
       <SideNavSection title="정산 업무">
@@ -337,7 +378,22 @@ function LedgerWorkspace({
 
       <Divider />
 
-      <SideNavSection title="데이터 소스">
+      {isSideNavCollapsed ? (
+        <SideNavSection title="도구">
+          <SideNavItem
+            label="데이터 소스 · 파일 업로드"
+            icon={<Database size={16} />}
+            onClick={() => setIsSideNavCollapsed(false)}
+          />
+          <SideNavItem
+            label="구글 시트 연동"
+            icon={<Cloud size={16} />}
+            onClick={() => setIsSideNavCollapsed(false)}
+          />
+        </SideNavSection>
+      ) : (
+        <>
+          <SideNavSection title="데이터 소스">
         <VStack gap={2} paddingInline={2} paddingBlock={1}>
           <SegmentedControl
             label="불러오기 방식"
@@ -529,16 +585,18 @@ function LedgerWorkspace({
 
       <Divider />
 
-      <SideNavSection title="협업 동기화">
-        <SheetsSyncPanel
-          config={sheetsConfig}
-          onConfigChange={setSheetsConfig}
-          onAppStateChange={(next) => {
-            setAppState(next);
-            setRosterDraft(next.roster_text_raw || '');
-          }}
-        />
-      </SideNavSection>
+          <SideNavSection title="협업 동기화">
+            <SheetsSyncPanel
+              config={sheetsConfig}
+              onConfigChange={setSheetsConfig}
+              onAppStateChange={(next) => {
+                setAppState(next);
+                setRosterDraft(next.roster_text_raw || '');
+              }}
+            />
+          </SideNavSection>
+        </>
+      )}
     </SideNav>
   );
 
