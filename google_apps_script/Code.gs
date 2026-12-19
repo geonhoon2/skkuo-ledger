@@ -70,6 +70,9 @@ function doPost(e) {
     if (action === "sync_pull") {
       return jsonOut(handleSyncPull());
     }
+    if (action === "sync_push") {
+      return jsonOut(handleSyncPush(req));
+    }
     if (action === "write_reconciliation") {
       return jsonOut(handleWriteReconciliation(req));
     }
@@ -369,6 +372,78 @@ function handleSyncPull() {
   };
 }
 
+function handleSyncPush(req) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var syncMeta = saveSyncState(ss, req.workState || null, req.updatedBy || "회계부");
+  return {
+    ok: true,
+    syncMeta: syncMeta
+  };
+}
+
+function initDuesTemplateSheet(ws, roundLabel) {
+  ws.clear();
+  ws.getRange(1, 1, 1, 4).setValues([["이름", roundLabel, "이름", roundLabel]])
+    .setFontWeight("bold").setBackground("#2D6A62").setFontColor("#FFFFFF")
+    .setHorizontalAlignment("center").setVerticalAlignment("middle");
+  ws.getRange(2, 6).setValue("마지막 체크(미납)")
+    .setFontWeight("bold").setBackground("#E6A23C").setFontColor("#1F2422")
+    .setHorizontalAlignment("center").setVerticalAlignment("middle");
+  ws.getRange(2, 8, 1, 3).setValues([[roundLabel, "할증(10%)", "총 수납액"]])
+    .setFontWeight("bold").setBackground("#93C47D").setFontColor("#1F2422")
+    .setHorizontalAlignment("center").setVerticalAlignment("middle");
+  ws.getRange(3, 8, 3, 3).setValues([
+    [0, 0, "명"],
+    [0, 0, "원(단가)"],
+    [0, 0, 0]
+  ]).setBackground("#EDF7ED").setVerticalAlignment("middle");
+  ws.getRange(5, 10).setFontWeight("bold").setBackground("#D9EFE8");
+  ws.getRange(3, 8, 3, 2).setNumberFormat("#,##0");
+  ws.getRange(5, 10).setNumberFormat("#,##0");
+  ws.getRange(2, 8, 4, 3).setBorder(true, true, true, true, true, true, "#B7D7B7", SpreadsheetApp.BorderStyle.SOLID);
+
+  var widths = [96, 155, 96, 155, 28, 130, 28, 118, 96, 118];
+  for (var c = 0; c < widths.length; c++) ws.setColumnWidth(c + 1, widths[c]);
+  ws.setRowHeight(1, 28);
+  ws.setFrozenRows(1);
+}
+
+function initMusicCampTemplateSheet(ws) {
+  ws.clear();
+  var headers = ["이름", "청구금액", "납부여부", "구분", "납부금액", "차액", "입금일시", "입금자명(원본)", "매칭방식", "비고"];
+  ws.getRange(1, 1, 1, headers.length).setValues([headers])
+    .setFontWeight("bold").setBackground("#2D6A62").setFontColor("#FFFFFF")
+    .setHorizontalAlignment("center").setVerticalAlignment("middle");
+  var widths = [96, 112, 80, 120, 112, 100, 165, 140, 135, 180];
+  for (var c = 0; c < widths.length; c++) ws.setColumnWidth(c + 1, widths[c]);
+  ws.setRowHeight(1, 28);
+  ws.setFrozenRows(1);
+}
+
+function initExpenseTemplateSheet(ws) {
+  ws.clear();
+  var headers = ["구분", "거래일시", "내역", "메모", "지출금액"];
+  ws.getRange(1, 1, 1, headers.length).setValues([headers])
+    .setFontWeight("bold").setBackground("#2D6A62").setFontColor("#FFFFFF")
+    .setHorizontalAlignment("center").setVerticalAlignment("middle");
+  var widths = [180, 165, 220, 220, 125];
+  for (var c = 0; c < widths.length; c++) ws.setColumnWidth(c + 1, widths[c]);
+  ws.setRowHeight(1, 28);
+  ws.setFrozenRows(1);
+}
+
+function initDonorTemplateSheet(ws) {
+  ws.clear();
+  var headers = ["거래일시", "후원자(기재내용)", "메모", "금액", "분류"];
+  ws.getRange(1, 1, 1, headers.length).setValues([headers])
+    .setFontWeight("bold").setBackground("#2D6A62").setFontColor("#FFFFFF")
+    .setHorizontalAlignment("center").setVerticalAlignment("middle");
+  var widths = [165, 180, 220, 125, 150];
+  for (var c = 0; c < widths.length; c++) ws.setColumnWidth(c + 1, widths[c]);
+  ws.setRowHeight(1, 28);
+  ws.setFrozenRows(1);
+}
+
 function handleResetSync() {
   var lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -383,21 +458,39 @@ function handleResetSync() {
       }
     }
 
-    // 2) 빈 '시트1' 1장 확보 후 이전 연주회 탭 전부 삭제
-    var baseName = "시트1";
-    var baseWs = ss.getSheetByName(baseName);
-    if (!baseWs) {
-      baseWs = ss.insertSheet(baseName);
-    } else {
-      baseWs.clear();
+    // 2) 기본 뼈대 6개 탭 생성·초기화
+    var templateNames = [
+      "1차 연주회비",
+      "2차 연주회비",
+      "3차 연주회비",
+      "뮤직캠프 정산",
+      "지출 내역",
+      "후원 목록"
+    ];
+    var keepSet = {};
+    keepSet[SYNC_SHEET_NAME] = true;
+    for (var t = 0; t < templateNames.length; t++) {
+      var name = templateNames[t];
+      keepSet[name] = true;
+      var ws = ss.getSheetByName(name) || ss.insertSheet(name);
+      if (name === "뮤직캠프 정산") {
+        initMusicCampTemplateSheet(ws);
+      } else if (name === "지출 내역") {
+        initExpenseTemplateSheet(ws);
+      } else if (name === "후원 목록") {
+        initDonorTemplateSheet(ws);
+      } else {
+        initDuesTemplateSheet(ws, name);
+      }
     }
 
+    // 3) 그 외 지난 연주회 기타 탭 삭제
     var allSheets = ss.getSheets();
     var deleted = [];
     for (var i = 0; i < allSheets.length; i++) {
       var sh = allSheets[i];
       var nm = sh.getName();
-      if (nm === SYNC_SHEET_NAME || nm === baseName) continue;
+      if (keepSet[nm]) continue;
       ss.deleteSheet(sh);
       deleted.push(nm);
     }
@@ -406,7 +499,7 @@ function handleResetSync() {
       ok: true,
       cleared: true,
       deletedSheets: deleted,
-      sheetNames: [baseName]
+      sheetNames: templateNames
     };
   } finally {
     lock.releaseLock();

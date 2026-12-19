@@ -111,6 +111,8 @@ function LedgerWorkspace({
   const [isSideNavCollapsed, setIsSideNavCollapsed] = useState(false);
   const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(false);
   const syncedWorkHashRef = useRef<string>('');
+  const autoPushingRef = useRef(false);
+  const lastPullTsRef = useRef<number>(0);
   const [wipeProgress, setWipeProgress] = useState(0);
   const wipeTimerRef = useRef<number | null>(null);
   const wipeStartRef = useRef<number>(0);
@@ -143,7 +145,7 @@ function LedgerWorkspace({
 
   useEffect(() => () => cancelWipeHold(), []);
 
-  // 구글 시트 연결 중 수동 변경 발생 감지 & 탭 닫기 방지
+  // 구글 시트 연결 중 수동 변경 발생 감지 → 1.5초 디바운스 백그라운드 자동 저장(sync_push)
   useEffect(() => {
     if (!appState) return;
     if (appState.data_mode !== 'real' || !isSheetsReady(sheetsConfig)) {
@@ -156,8 +158,74 @@ function LedgerWorkspace({
       setHasUnsyncedChanges(false);
       return;
     }
-    setHasUnsyncedChanges(curHash !== syncedWorkHashRef.current);
+    const dirty = curHash !== syncedWorkHashRef.current;
+    setHasUnsyncedChanges(dirty);
+    if (!dirty) return;
+
+    const timer = window.setTimeout(async () => {
+      autoPushingRef.current = true;
+      try {
+        const latest = await api.getState();
+        const res = await sheetsSync.pushWorkState(sheetsConfig, latest.work_state);
+        syncedWorkHashRef.current = JSON.stringify(latest.work_state);
+        setHasUnsyncedChanges(false);
+        if (res.syncMeta?.updatedAt) {
+          const nextCfg: SheetsConfig = { ...sheetsConfig, lastSyncedAt: res.syncMeta.updatedAt };
+          saveSheetsConfig(nextCfg);
+          setSheetsConfig(nextCfg);
+        }
+      } catch {
+        // 구버전 Apps Script 또는 일시 네트워크 오류 시 미반영 상태 유지(수동 반영 안내)
+      } finally {
+        autoPushingRef.current = false;
+      }
+    }, 1500);
+
+    return () => window.clearTimeout(timer);
   }, [appState?.work_state, appState?.data_mode, sheetsConfig]);
+
+  // 브라우저 탭 복귀(focus/visibilitychange) 시 상대방 최신 변경 기록 자동 동기화(sync_pull)
+  useEffect(() => {
+    const pullIfNewer = async () => {
+      if (document.visibilityState === 'hidden') return;
+      if (autoPushingRef.current || hasUnsyncedChanges) return;
+      if (Date.now() - lastPullTsRef.current < 5000) return;
+      const cfg = loadSheetsConfig();
+      if (!isSheetsReady(cfg)) return;
+      if (appState?.data_mode !== 'real') return;
+
+      lastPullTsRef.current = Date.now();
+      try {
+        const syncRes = await sheetsSync.pullWorkState(cfg);
+        if (
+          syncRes.hasSyncData &&
+          syncRes.workState &&
+          syncRes.updatedAt &&
+          syncRes.updatedAt !== cfg.lastSyncedAt
+        ) {
+          const merged = await api.importFromSheet({ workState: syncRes.workState });
+          setAppState(merged);
+          syncedWorkHashRef.current = JSON.stringify(merged.work_state);
+          setHasUnsyncedChanges(false);
+          const nextCfg: SheetsConfig = { ...cfg, lastSyncedAt: syncRes.updatedAt };
+          saveSheetsConfig(nextCfg);
+          setSheetsConfig(nextCfg);
+          toast.info('다른 회계의 최신 변경 기록을 자동으로 동기화했습니다.');
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    };
+
+    const onVisibility = () => void pullIfNewer();
+    const onFocus = () => void pullIfNewer();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [appState?.data_mode, hasUnsyncedChanges]);
 
   useEffect(() => {
     if (!hasUnsyncedChanges) return;
@@ -333,7 +401,7 @@ function LedgerWorkspace({
       appState?.data_mode === 'sample'
         ? '샘플 체험 모드의 수동 작업 기록을 초기화할까요?'
         : sheetsConnected
-          ? '⚠️ 잠깐! 지난 연주회 구글 시트를 [파일 → 사본 만들기]로 먼저 백업하셨나요?\n\n확인을 누르면:\n• 이 PC의 수동 완납·제외·카테고리 수정·명단 고정 기록이 초기화됩니다.\n• 연결된 구글 시트의 지난 연주회 탭(1차·2차·지출·후원 등)과 공유 기록이 모두 삭제되고 빈 [시트1] 1장만 남습니다.\n(구글 시트 연결은 유지되며, 실수로 지워도 구글 시트 [파일 → 버전 기록]에서 복구할 수 있습니다.)'
+          ? '⚠️ 잠깐! 지난 연주회 구글 시트를 [파일 → 사본 만들기]로 먼저 백업하셨나요?\n\n확인을 누르면:\n• 이 PC의 수동 완납·제외·카테고리 수정·명단 고정 기록이 초기화됩니다.\n• 연결된 구글 시트의 지난 연주회 데이터가 정리되고, 기본 뼈대 6개 탭(1·2·3차 연주회비·뮤직캠프·지출 내역·후원 목록)만 깔끔하게 새로 세팅됩니다.\n(구글 시트 연결은 유지되며, 실수로 지워도 구글 시트 [파일 → 버전 기록]에서 복구할 수 있습니다.)'
           : '⚠️ 새 연주회를 시작하기 전에 지난 연주회 정산 파일(엑셀·구글 시트 사본)을 백업하셨나요?\n\n수동 완납 반영, 회비 제외, 카테고리 수정 및 차수별 명단 고정 기록을 모두 초기화할까요?';
     const ok = window.confirm(message);
     if (!ok) return;
@@ -351,12 +419,7 @@ function LedgerWorkspace({
         };
         saveSheetsConfig(updatedCfg);
         setSheetsConfig(updatedCfg);
-        const delCnt = res.deletedSheets?.length ?? 0;
-        toast.success(
-          delCnt > 0
-            ? `초기화 완료! 구글 시트 이전 탭 ${delCnt}개를 정리하고 빈 [시트1]만 남겼습니다.`
-            : '로컬 수동 기록과 구글 시트 동기화 시트를 모두 초기화했습니다.',
-        );
+        toast.success('초기화 완료! 로컬 기록을 비우고 구글 시트를 기본 6개 뼈대 탭으로 새로 세팅했습니다.');
       } catch {
         toast.warning(
           '로컬 기록은 초기화되었으나, 구글 시트 초기화에 실패했습니다. (Apps Script를 최신 버전으로 배포해 주세요)',

@@ -204,6 +204,12 @@ export const sheetsSync = {
   pullWorkState: (cfg: Pick<SheetsConfig, 'webAppUrl'>) =>
     callGas<SyncPullResponse>(cfg, { action: 'sync_pull' }),
 
+  pushWorkState: (cfg: Pick<SheetsConfig, 'webAppUrl'>, workState: WorkState) =>
+    callGas<GasBaseResponse & { syncMeta?: { updatedAt: string } | null }>(cfg, {
+      action: 'sync_push',
+      workState,
+    }),
+
   resetSyncState: (cfg: Pick<SheetsConfig, 'webAppUrl'>) =>
     callGas<GasBaseResponse & { cleared: boolean; deletedSheets?: string[]; sheetNames?: string[] }>(cfg, {
       action: 'reset_sync',
