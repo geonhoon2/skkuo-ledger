@@ -41,6 +41,7 @@ import {
 import { api } from './api';
 import { useIsNarrow } from './hooks';
 import { CommandPalette } from './components/CommandPalette';
+import { InteractiveEmblem } from './components/InteractiveEmblem';
 import { ManualHistoryModal } from './components/ManualHistoryModal';
 import { OnboardingView } from './components/OnboardingView';
 import { SheetsSyncPanel } from './components/SheetsSyncPanel';
@@ -323,17 +324,11 @@ function LedgerWorkspace({
       header={
         isSideNavCollapsed ? (
           <HStack align="center" justify="center" paddingBlock={2} width="100%">
-            <img
-              src={skkuoEmblem}
-              alt="SKKUO 공식 심볼"
-              width={30}
-              height={30}
-              style={{ display: 'block', objectFit: 'contain' }}
-            />
+            <InteractiveEmblem size={30} />
           </HStack>
         ) : (
           <HStack gap={2} align="center" padding={2}>
-            <img src={skkuoEmblem} alt="SKKUO 공식 심볼" width={36} height={36} style={{ display: 'block', objectFit: 'contain' }} />
+            <InteractiveEmblem size={36} />
             <VStack gap={0}>
               <Text type="large" size="xl" weight="bold" style={SERIF_STYLE}>
                 SKKUO
