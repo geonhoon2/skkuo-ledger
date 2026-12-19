@@ -474,11 +474,17 @@ export function MusicCampPage({
                   size="sm"
                   icon={<CloudUpload size={15} />}
                   isLoading={syncingSheet}
-                  isDisabled={!result}
+                  isDisabled={!result || loading || appState.data_mode === 'sample'}
+                  tooltip={
+                    appState.data_mode === 'sample'
+                      ? '샘플 체험 모드에서는 실제 구글 시트에 반영할 수 없습니다.'
+                      : undefined
+                  }
                   onClick={async () => {
-                    if (!result || !sheetsConfig) return;
+                    if (!result || !sheetsConfig || appState.data_mode === 'sample') return;
                     setSyncingSheet(true);
                     try {
+                      const latest = await api.getState();
                       const res = await sheetsSync.writeReconciliation(sheetsConfig, {
                         sheetName: '뮤직캠프 정산',
                         roundName: '뮤직캠프 정산',
@@ -486,7 +492,7 @@ export function MusicCampPage({
                         targetAmount: 0,
                         surchargeAmount: 0,
                         memberStatus: result.member_status,
-                        workState: appState.work_state,
+                        workState: latest.work_state,
                       });
                       if (res.syncMeta && onSheetsConfigChange) {
                         const updated: SheetsConfig = {
@@ -641,10 +647,11 @@ export function MusicCampPage({
 
       {result && result.review_tx.length > 0 && (
         <ReviewQueue
+          contextKey={`${sheetName ?? ''}__${amountCol ?? ''}`}
           reviewRows={result.review_tx}
           unpaidMembers={result.unpaid_members}
           allMembers={Object.keys(result.member_targets)}
-          defaultRecognizedAmount={(m, amt) => result.member_targets[m] ?? amt}
+          defaultRecognizedAmount={(m, amt) => Math.min(amt, result.member_targets[m] ?? amt)}
           ignoreLabel="뮤캠 제외"
           amountLabel="뮤캠 인정액"
           p1BannerTitle={`합산·차액 입금 의심 ${result.review_tx.length}건`}

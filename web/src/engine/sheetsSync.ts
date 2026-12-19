@@ -61,6 +61,15 @@ export function isSheetsReady(cfg: SheetsConfig): boolean {
 const CONNECT_HASH_PREFIX = '#connect=';
 let pendingAutoConnectUrl: string | null = null;
 
+export function isAllowedGasUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl.trim());
+    return u.protocol === 'https:' && u.hostname === 'script.google.com' && u.pathname.startsWith('/macros/s/');
+  } catch {
+    return false;
+  }
+}
+
 export function extractConnectUrlFromHash(hash: string): string | null {
   if (!hash) return null;
   const idx = hash.toLowerCase().indexOf(CONNECT_HASH_PREFIX);
@@ -73,7 +82,7 @@ export function extractConnectUrlFromHash(hash: string): string | null {
   } catch {
     decoded = raw;
   }
-  if (!decoded.startsWith('https://')) return null;
+  if (!isAllowedGasUrl(decoded)) return null;
   return decoded;
 }
 
@@ -119,8 +128,8 @@ async function callGas<T extends GasBaseResponse>(
   body: Record<string, unknown>,
 ): Promise<T> {
   const url = cfg.webAppUrl.trim();
-  if (!url || !url.startsWith('https://')) {
-    throw new Error('올바른 Google Apps Script 웹 앱 URL(https://script.google.com/...)을 입력해 주세요.');
+  if (!isAllowedGasUrl(url)) {
+    throw new Error('올바른 Google Apps Script 웹 앱 URL(https://script.google.com/macros/s/...)을 입력해 주세요.');
   }
 
   // CORS preflight(OPTIONS) 우회를 위해 text/plain으로 JSON 문자열 전송

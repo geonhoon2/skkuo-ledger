@@ -480,18 +480,24 @@ export function LedgerPage({
                   size="sm"
                   icon={<CloudUpload size={15} />}
                   isLoading={syncingSheet}
-                  isDisabled={!data}
+                  isDisabled={!data || loading || appState.data_mode === 'sample'}
+                  tooltip={
+                    appState.data_mode === 'sample'
+                      ? '샘플 체험 모드에서는 실제 구글 시트에 반영할 수 없습니다.'
+                      : undefined
+                  }
                   onClick={async () => {
-                    if (!data || !sheetsConfig) return;
+                    if (!data || !sheetsConfig || appState.data_mode === 'sample') return;
                     setSyncingSheet(true);
                     try {
+                      const latest = await api.getState();
                       const res = await sheetsSync.writeSettlement(sheetsConfig, {
                         expenseSheetName: '지출 내역',
                         donorSheetName: '후원 목록',
                         expenseDetail: data.expense_detail,
                         expenseSummary: data.expense_summary,
                         incomeDetail: data.income_detail,
-                        workState: appState.work_state,
+                        workState: latest.work_state,
                       });
                       if (res.syncMeta && onSheetsConfigChange) {
                         const updated: SheetsConfig = {

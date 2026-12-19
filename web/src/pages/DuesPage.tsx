@@ -136,6 +136,7 @@ export function DuesPage({
   const [copiedMsg, setCopiedMsg] = useState(false);
 
   const syncLedgerRoundAmount = (label: string, amount: number, surcharge: number) => {
+    if (appState.data_mode === 'sample') return;
     try {
       const raw = localStorage.getItem('skkuo_ledger_dues_rounds');
       const defaults = [
@@ -181,6 +182,11 @@ export function DuesPage({
   const applyPreset = (nextPreset: string) => {
     const p = nextPreset as PresetId;
     setPreset(p);
+    setStatusFilter('all');
+    setTableSearch('');
+    setShowRemovedPanel(false);
+    setDeadlineNote('');
+    setSurchargeNote('');
     const isSample = appState.data_mode === 'sample';
     if (p === 'r1') {
       setRoundName('1차 연주회비');
@@ -252,7 +258,10 @@ export function DuesPage({
         }
       })
       .catch((err) => {
-        if (!cancelled) setErrorMsg(err.message);
+        if (!cancelled) {
+          setResult(null);
+          setErrorMsg(err.message);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -662,11 +671,17 @@ export function DuesPage({
                   size="sm"
                   icon={<CloudUpload size={15} />}
                   isLoading={syncingSheet}
-                  isDisabled={!result}
+                  isDisabled={!result || loading || appState.data_mode === 'sample'}
+                  tooltip={
+                    appState.data_mode === 'sample'
+                      ? '샘플 체험 모드에서는 실제 구글 시트에 반영할 수 없습니다.'
+                      : undefined
+                  }
                   onClick={async () => {
-                    if (!result || !sheetsConfig) return;
+                    if (!result || !sheetsConfig || appState.data_mode === 'sample') return;
                     setSyncingSheet(true);
                     try {
+                      const latest = await api.getState();
                       const res = await sheetsSync.writeReconciliation(sheetsConfig, {
                         sheetName: roundName,
                         roundName,
@@ -674,7 +689,7 @@ export function DuesPage({
                         targetAmount,
                         surchargeAmount,
                         memberStatus: result.member_status,
-                        workState: appState.work_state,
+                        workState: latest.work_state,
                       });
                       if (res.syncMeta && onSheetsConfigChange) {
                         const updated: SheetsConfig = {
@@ -702,7 +717,7 @@ export function DuesPage({
                 size="sm"
                 icon={<Download size={15} />}
                 isLoading={exporting}
-                isDisabled={!result}
+                isDisabled={!result || loading}
                 onClick={handleExport}
               />
             </HStack>
@@ -750,7 +765,13 @@ export function DuesPage({
                 <NumberInput
                   label="할증 금액 (기본 10%)"
                   value={surchargeAmount}
-                  onChange={(v) => setSurchargeAmount(Math.max(0, v))}
+                  onChange={(v) => {
+                    const clean = Math.max(0, v);
+                    setSurchargeAmount(clean);
+                    if (preset === 'r1' || preset === 'r2' || preset === 'r3') {
+                      syncLedgerRoundAmount(roundName, targetAmount, clean);
+                    }
+                  }}
                   min={0}
                   step={100}
                   units="원"
@@ -902,6 +923,7 @@ export function DuesPage({
       {result && result.review_tx.length > 0 && (
         <VStack id="dues-review">
         <ReviewQueue
+          contextKey={`${roundName}__${targetAmount}__${surchargeAmount}`}
           reviewRows={result.review_tx}
           unpaidMembers={result.unpaid_members}
           allMembers={result.roster}

@@ -559,6 +559,7 @@ export const api = {
     metaState.roster_removed = [];
     metaState.roster_added_by_round = {};
     metaState.roster_removed_by_round = {};
+    metaState.roster_snapshot_by_round = {};
     await deleteFileSlot('roster');
     savePersistedMeta(metaState);
     return buildStatePayload();
@@ -566,10 +567,11 @@ export const api = {
 
   addRosterMembers: async (rawInput: string, roundName?: string): Promise<AppStatePayload> => {
     await ensureInitialized();
+    if (metaState.data_mode === 'sample') return buildStatePayload();
     const names = rawInput
       .split(/[\n,\t]+/)
       .map((s) => s.trim())
-      .filter(Boolean);
+      .filter((s) => Boolean(s) && !/^#?\d+(\.\d+)?\.?$/.test(s) && !/^(이름|성명|단원명|합계|총원|비고)$/.test(s));
     if (names.length === 0) return buildStatePayload();
 
     if (roundName) {
@@ -599,6 +601,7 @@ export const api = {
 
   removeRosterMember: async (name: string, roundName?: string): Promise<AppStatePayload> => {
     await ensureInitialized();
+    if (metaState.data_mode === 'sample') return buildStatePayload();
     const clean = name.trim();
     if (!clean) return buildStatePayload();
 
@@ -761,6 +764,10 @@ export const api = {
     sampleDuesOverrides = {};
     sampleSettledByRound = {};
     sampleRosterSnapshotByRound = {};
+    // 샘플 체험 모드에서 초기화 시 실제(real) 데이터는 보호
+    if (metaState.data_mode === 'sample') {
+      return buildStatePayload();
+    }
     metaState.manual_links = {};
     metaState.ignored_tx_ids = [];
     metaState.manual_links_by_round = {};
@@ -825,6 +832,11 @@ export const api = {
   clearAllCache: async (): Promise<AppStatePayload> => {
     await ensureInitialized();
     await clearAllBrowserCache();
+    sampleManualLinksByRound = {};
+    sampleIgnoredByRound = {};
+    sampleDuesOverrides = {};
+    sampleSettledByRound = {};
+    sampleRosterSnapshotByRound = {};
     realBankSlot = null;
     realBankParsed = null;
     realRosterSlot = null;
@@ -968,27 +980,32 @@ export const api = {
       member_overrides: roundOverrides,
     });
 
-    // 이번 차수에서 전액 귀속된 거래 고유 키(tx_key) 기록 (합산 입금 일부 인정 건은 유지)
-    const txById = new Map<number, BankTx>(bankParsed.txs.map((t) => [t.tx_id, t]));
-    const currentSettledKeys: string[] = [];
-    for (const m of res.matched_tx) {
-      const txId = Number(m.tx_id);
-      const txObj = txById.get(txId);
-      if (!txObj) continue;
-      const matchedAmt = Number(m.입금액 ?? 0);
-      if (matchedAmt < txObj.deposit) {
-        continue;
+    // 이번 차수에서 전액 귀속된 거래 고유 키(tx_key) 기록
+    // 주의: exclude_other_rounds=false(잠시 끄고 확인)이거나 날짜가 역전된 경우,
+    //       또는 표준 차수(1·2·3차)가 아닌 '기타(직접 입력)' 임시 탐색 중에는 자동 덮어쓰기를 막아 유령 차수/상호 잠식 방지
+    const STANDARD_ROUNDS = new Set(['1차 연주회비', '2차 연주회비', '3차 연주회비']);
+    if (excludeOtherRounds && startDate <= endDate && STANDARD_ROUNDS.has(payload.round_name)) {
+      const txById = new Map<number, BankTx>(bankParsed.txs.map((t) => [t.tx_id, t]));
+      const currentSettledKeys: string[] = [];
+      for (const m of res.matched_tx) {
+        const txId = Number(m.tx_id);
+        const txObj = txById.get(txId);
+        if (!txObj) continue;
+        const matchedAmt = Number(m.입금액 ?? 0);
+        if (matchedAmt < txObj.deposit) {
+          continue;
+        }
+        currentSettledKeys.push(txObj.tx_key);
       }
-      currentSettledKeys.push(txObj.tx_key);
-    }
-    const prevKeys = settledMap[payload.round_name] ?? [];
-    const changed =
-      prevKeys.length !== currentSettledKeys.length ||
-      prevKeys.some((v, idx) => v !== currentSettledKeys[idx]);
-    if (changed) {
-      settledMap[payload.round_name] = currentSettledKeys;
-      if (!isSample) {
-        savePersistedMeta(metaState);
+      const prevKeys = settledMap[payload.round_name] ?? [];
+      const changed =
+        prevKeys.length !== currentSettledKeys.length ||
+        prevKeys.some((v, idx) => v !== currentSettledKeys[idx]);
+      if (changed) {
+        settledMap[payload.round_name] = currentSettledKeys;
+        if (!isSample) {
+          savePersistedMeta(metaState);
+        }
       }
     }
 
@@ -1153,18 +1170,27 @@ export const api = {
       payload.memo_prefix,
       metaState.expense_cat_overrides,
     );
-    // 연주회비 탭에서 수동 연결(대리입금 등)된 거래를 결산 카테고리에도 자동 반영
-    const linksByRound =
-      metaState.data_mode === 'sample'
-        ? sampleManualLinksByRound
-        : (metaState.manual_links_by_round ?? {});
+    // 연주회비 탭에서 수동 연결(대리입금 등)된 거래 및 '회비 제외'된 거래를 결산 카테고리에도 자동 반영
+    const isSampleMode = metaState.data_mode === 'sample';
+    const linksByRound = isSampleMode
+      ? sampleManualLinksByRound
+      : (metaState.manual_links_by_round ?? {});
+    const ignoredByRound = isSampleMode
+      ? sampleIgnoredByRound
+      : (metaState.ignored_tx_by_round ?? {});
     const manualLinkedRoundByTxKey: Record<string, string> = {};
     for (const [rName, map] of Object.entries(linksByRound)) {
+      if (!map || typeof map !== 'object') continue;
       for (const txKey of Object.keys(map)) {
         if (!manualLinkedRoundByTxKey[txKey]) {
           manualLinkedRoundByTxKey[txKey] = rName;
         }
       }
+    }
+    const ignoredDuesTxKeys = new Set<string>();
+    for (const keys of Object.values(ignoredByRound)) {
+      if (!Array.isArray(keys)) continue;
+      for (const k of keys) ignoredDuesTxKeys.add(k);
     }
 
     const inc = buildIncomeSummary(
@@ -1176,6 +1202,7 @@ export const api = {
       payload.dues_rounds ?? null,
       metaState.income_cat_overrides,
       manualLinkedRoundByTxKey,
+      ignoredDuesTxKeys,
     );
 
     const totInc = inc.summary.reduce((s, r) => s + r.합계금액, 0);

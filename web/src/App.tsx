@@ -44,7 +44,9 @@ import { OnboardingView } from './components/OnboardingView';
 import { SheetsSyncPanel } from './components/SheetsSyncPanel';
 import {
   clearPendingAutoConnectUrl,
+  clearSheetsConfig,
   consumeAutoConnectUrlFromLocation,
+  defaultSheetsConfig,
   loadSheetsConfig,
   saveSheetsConfig,
   sheetsSync,
@@ -224,16 +226,28 @@ function LedgerWorkspace({
   };
 
   const handleResetWork = async () => {
+    const ok = window.confirm(
+      appState?.data_mode === 'sample'
+        ? '샘플 체험 모드의 수동 작업 기록을 초기화할까요?'
+        : '수동 완납 반영, 회비 제외, 카테고리 수정 및 차수별 명단 고정 기록을 모두 초기화할까요?',
+    );
+    if (!ok) return;
     const next = await api.resetWork();
     setAppState(next);
     toast.info('수동 완납 반영 및 회비 제외 기록을 초기화했습니다.');
   };
 
   const handleWipeAll = async () => {
+    const ok = window.confirm(
+      '업로드된 거래내역·단원명단 파일, 모든 수동 작업 기록, 구글 시트 연결 정보를 이 PC에서 완전히 삭제할까요?',
+    );
+    if (!ok) return;
     const next = await api.clearAllCache();
+    clearSheetsConfig();
+    setSheetsConfig(defaultSheetsConfig());
     setAppState(next);
     setRosterDraft('');
-    toast.info('캐시된 모든 업로드 파일과 작업 기록을 PC에서 삭제했습니다.');
+    toast.info('캐시된 모든 업로드 파일, 작업 기록, 구글 시트 연결 정보를 PC에서 삭제했습니다.');
   };
 
   if (!appState) {

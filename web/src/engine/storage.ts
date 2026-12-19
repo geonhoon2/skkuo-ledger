@@ -133,18 +133,46 @@ export async function deleteFileSlot(slot: SlotKey): Promise<void> {
   });
 }
 
+function safeRecord<T>(val: unknown): Record<string, T> {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return {};
+  return val as Record<string, T>;
+}
+
+function safeArray<T>(val: unknown): T[] {
+  return Array.isArray(val) ? (val as T[]) : [];
+}
+
 export function loadPersistedMeta(): PersistedMetaState {
-  if (typeof localStorage === 'undefined') return defaultPersistedMeta();
+  const base = defaultPersistedMeta();
+  if (typeof localStorage === 'undefined') return base;
   try {
     const raw = localStorage.getItem(META_KEY);
-    if (!raw) return defaultPersistedMeta();
+    if (!raw) return base;
     const parsed = JSON.parse(raw) as Partial<PersistedMetaState>;
+    if (!parsed || typeof parsed !== 'object') return base;
     return {
-      ...defaultPersistedMeta(),
+      ...base,
       ...parsed,
+      manual_links: safeRecord(parsed.manual_links) as Record<number, ManualLinkEntry>,
+      ignored_tx_ids: safeArray(parsed.ignored_tx_ids),
+      manual_links_by_round: safeRecord(parsed.manual_links_by_round),
+      ignored_tx_by_round: safeRecord(parsed.ignored_tx_by_round),
+      mc_manual_links: safeRecord(parsed.mc_manual_links),
+      mc_ignored_tx_keys: safeArray(parsed.mc_ignored_tx_keys),
+      mc_ignored_tx_ids: safeArray(parsed.mc_ignored_tx_ids),
+      dues_member_overrides: safeRecord(parsed.dues_member_overrides),
+      mc_member_overrides: safeRecord(parsed.mc_member_overrides),
+      expense_cat_overrides: safeRecord(parsed.expense_cat_overrides),
+      income_cat_overrides: safeRecord(parsed.income_cat_overrides),
+      roster_added: safeArray(parsed.roster_added),
+      roster_removed: safeArray(parsed.roster_removed),
+      roster_added_by_round: safeRecord(parsed.roster_added_by_round),
+      roster_removed_by_round: safeRecord(parsed.roster_removed_by_round),
+      roster_snapshot_by_round: safeRecord(parsed.roster_snapshot_by_round),
+      settled_tx_by_round: safeRecord(parsed.settled_tx_by_round),
     };
   } catch {
-    return defaultPersistedMeta();
+    return base;
   }
 }
 

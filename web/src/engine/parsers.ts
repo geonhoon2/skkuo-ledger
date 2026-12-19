@@ -368,8 +368,13 @@ export async function parseWooriBankExcel(raw: Uint8Array, filename = ''): Promi
 
   const getCell = (row: unknown[], colName: string): unknown => {
     const i = colMap.get(colName);
-    if (i === undefined || i >= row.length) return null;
-    return row[i];
+    if (i !== undefined && i < row.length) return row[i];
+    // 공백 제거 정규화 fallback (예: '거래후잔액(원)')
+    const norm = colName.replace(/\s+/g, '');
+    for (const [k, idx] of colMap.entries()) {
+      if (k.replace(/\s+/g, '') === norm && idx < row.length) return row[idx];
+    }
+    return null;
   };
 
   // 3) 거래 행 파싱
@@ -424,20 +429,27 @@ export async function parseWooriBankExcel(raw: Uint8Array, filename = ''): Promi
   // dt 오름차순 안정 정렬
   records.sort((a, b) => (a.dtMs !== b.dtMs ? a.dtMs - b.dtMs : a._origIdx - b._origIdx));
 
-  const txs: BankTx[] = records.map((rec, idx) => ({
-    tx_id: idx + 1,
-    tx_key: rec.tx_key,
-    no: rec.no,
-    dtMs: rec.dtMs,
-    date_str: rec.date_str,
-    type: rec.type,
-    depositor: rec.depositor,
-    withdrawal: rec.withdrawal,
-    deposit: rec.deposit,
-    balance: rec.balance,
-    branch: rec.branch,
-    memo: rec.memo,
-  }));
+  // 동일 시각·입금자·금액·잔액 거래 중복 시 발생 순번(#2, #3...)으로 tx_key 고유성 100% 보장
+  const keySeenCount = new Map<string, number>();
+  const txs: BankTx[] = records.map((rec, idx) => {
+    const seen = (keySeenCount.get(rec.tx_key) ?? 0) + 1;
+    keySeenCount.set(rec.tx_key, seen);
+    const uniqueKey = seen === 1 ? rec.tx_key : `${rec.tx_key}#${seen}`;
+    return {
+      tx_id: idx + 1,
+      tx_key: uniqueKey,
+      no: rec.no,
+      dtMs: rec.dtMs,
+      date_str: rec.date_str,
+      type: rec.type,
+      depositor: rec.depositor,
+      withdrawal: rec.withdrawal,
+      deposit: rec.deposit,
+      balance: rec.balance,
+      branch: rec.branch,
+      memo: rec.memo,
+    };
+  });
 
   meta.count = String(txs.length);
   meta.min_date = txs[0].date_str.slice(0, 10);

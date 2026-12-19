@@ -315,11 +315,31 @@ function getOrCreateSyncSheet(ss) {
 
 function saveSyncState(ss, workState, updatedBy) {
   if (!workState) return null;
-  var ws = getOrCreateSyncSheet(ss);
-  var nowStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || "Asia/Seoul", "yyyy-MM-dd HH:mm:ss");
-  var actor = String(updatedBy || "회계부");
-  ws.getRange(2, 1, 1, 3).setValues([[JSON.stringify(workState), actor, nowStr]]);
-  return { updatedBy: actor, updatedAt: nowStr };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var ws = getOrCreateSyncSheet(ss);
+    var nowStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || "Asia/Seoul", "yyyy-MM-dd HH:mm:ss");
+    var actor = String(updatedBy || "회계부");
+    var jsonStr = JSON.stringify(workState);
+    var CHUNK_SIZE = 40000;
+    var chunks = [];
+    for (var i = 0; i < jsonStr.length; i += CHUNK_SIZE) {
+      chunks.push(jsonStr.slice(i, i + CHUNK_SIZE));
+    }
+    if (chunks.length === 0) chunks.push("{}");
+    var lastRow = Math.max(ws.getLastRow(), 2);
+    if (lastRow > 1) {
+      ws.getRange(2, 1, lastRow - 1, 3).clearContent();
+    }
+    var outRows = chunks.map(function (c, idx) {
+      return [c, idx === 0 ? actor : "", idx === 0 ? nowStr : ""];
+    });
+    ws.getRange(2, 1, outRows.length, 3).setValues(outRows);
+    return { updatedBy: actor, updatedAt: nowStr };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function handleSyncPull() {
@@ -328,8 +348,12 @@ function handleSyncPull() {
   if (!ws) {
     return { ok: true, hasSyncData: false, workState: null, updatedBy: "", updatedAt: "" };
   }
-  var row = ws.getRange(2, 1, 1, 3).getValues()[0];
-  var rawJson = String(row[0] || "").trim();
+  var lastRow = ws.getLastRow();
+  if (lastRow < 2) {
+    return { ok: true, hasSyncData: false, workState: null, updatedBy: "", updatedAt: "" };
+  }
+  var rows = ws.getRange(2, 1, lastRow - 1, 3).getValues();
+  var rawJson = rows.map(function (r) { return String(r[0] || ""); }).join("").trim();
   if (!rawJson) {
     return { ok: true, hasSyncData: false, workState: null, updatedBy: "", updatedAt: "" };
   }
@@ -337,9 +361,21 @@ function handleSyncPull() {
     ok: true,
     hasSyncData: true,
     workState: JSON.parse(rawJson),
-    updatedBy: String(row[1] || ""),
-    updatedAt: String(row[2] || "")
+    updatedBy: String(rows[0][1] || ""),
+    updatedAt: String(rows[0][2] || "")
   };
+}
+
+function sanitizeSheetName(name, fallback) {
+  var s = String(name || fallback || "연주회비")
+    .replace(/[\\/?*[\]:]/g, "_")
+    .replace(/^'+|'+$/g, "")
+    .trim()
+    .slice(0, 50);
+  if (!s || s === SYNC_SHEET_NAME) {
+    s = String(fallback || "연주회비_정산");
+  }
+  return s;
 }
 
 // ----------------------------------------------------------------------
@@ -347,7 +383,7 @@ function handleSyncPull() {
 // ----------------------------------------------------------------------
 function handleWriteReconciliation(req) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheetName = String(req.sheetName || req.roundName || "연주회비").slice(0, 50);
+  var sheetName = sanitizeSheetName(req.sheetName || req.roundName, "연주회비");
   var ws = ss.getSheetByName(sheetName);
   if (!ws) {
     ws = ss.insertSheet(sheetName);

@@ -141,6 +141,7 @@ function ReviewItemRow({
 }
 
 export interface ReviewQueueProps {
+  contextKey?: string;
   reviewRows: ReviewTxRow[];
   unpaidMembers: string[];
   allMembers: string[];
@@ -155,6 +156,7 @@ export interface ReviewQueueProps {
 }
 
 export function ReviewQueue({
+  contextKey = 'default',
   reviewRows,
   unpaidMembers,
   allMembers,
@@ -194,7 +196,7 @@ export function ReviewQueue({
             <AnimatePresence initial={false} mode="popLayout">
               {p1Rows.map((row) => (
                 <motion.div
-                  key={row.tx_id}
+                  key={`${contextKey}_${row.tx_id}`}
                   layout
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -253,7 +255,7 @@ export function ReviewQueue({
               <AnimatePresence initial={false} mode="popLayout">
                 {p2Rows.map((row) => (
                   <motion.div
-                    key={row.tx_id}
+                    key={`${contextKey}_${row.tx_id}`}
                     layout
                     initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}

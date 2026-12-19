@@ -50,19 +50,27 @@ export function SearchPage({ appState, initialQuery }: SearchPageProps) {
       setData(null);
       return;
     }
+    let cancelled = false;
     const timer = setTimeout(() => {
       setLoading(true);
       api
         .searchTransactions({ query, amount, direction })
         .then((res) => {
-          setData(res);
-          setPage(1);
+          if (!cancelled) {
+            setData(res);
+            setPage(1);
+          }
         })
         .catch(() => {})
-        .finally(() => setLoading(false));
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
     }, 140);
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [appState.bank.loaded, appState.bank.filename, appState.data_mode, query, amount, direction]);
 
   const { sortedData, sortConfig } = useTableSortableState<RawTxRow>({

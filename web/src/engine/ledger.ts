@@ -101,6 +101,7 @@ export function classifyIncome(
   rosterSet: Set<string> | null = null,
   musicCampAmounts: Set<number> | null = null,
   duesAmountMap: Map<number, string> | null = null,
+  isIgnoredFromDues = false,
 ): string {
   const text = `${memo} ${depositor}`;
   for (const [category, keywords] of INCOME_RULES) {
@@ -118,7 +119,18 @@ export function classifyIncome(
     }
   }
 
-  if (musicCampAmounts && musicCampAmounts.size > 0) {
+  // 명단에 없는 OB 기수 표기('32기김철수' 등)는 연주회비보다 후원금(미표기 추정) 우선
+  if (rosterSet && rosterSet.size > 0 && !inRoster && /\d+기/.test(depositor)) {
+    return '후원금 (미표기 추정)';
+  }
+
+  // 연주회비에서 '회비 제외'로 명시한 거래가 아닌 경우, 연주회비 기준·할증 금액 우선 분류
+  if (!isIgnoredFromDues && duesAmountMap !== null && duesAmountMap.has(amount)) {
+    return duesAmountMap.get(amount)!;
+  }
+
+  // 뮤캠 금액 매칭은 단원이거나 연주회비와 겹치지 않는 금액일 때만 적용 (연주회비 납치 방지)
+  if (musicCampAmounts && musicCampAmounts.size > 0 && (inRoster || !duesAmountMap?.has(amount))) {
     for (const mc of musicCampAmounts) {
       if (amount - mc >= 0 && amount - mc <= 500) {
         return '뮤캠/음캠 정산';
@@ -126,13 +138,8 @@ export function classifyIncome(
     }
   }
 
-  // 연주회비 기준·할증 금액과 일치하면 대리입금(부모님 명의 등) 포함하여 후원금 추정보다 우선 분류
-  if (duesAmountMap !== null && duesAmountMap.has(amount)) {
-    return duesAmountMap.get(amount)!;
-  }
-
   if (rosterSet && rosterSet.size > 0 && !inRoster) {
-    if ((amount >= 50000 && amount % 10000 === 0) || /\d+기/.test(depositor)) {
+    if (amount >= 50000 && amount % 10000 === 0) {
       return '후원금 (미표기 추정)';
     }
   }
@@ -141,7 +148,7 @@ export function classifyIncome(
     return '뒤풀이/기타 입금';
   }
 
-  if ([70000, 77000, 50000, 55000, 54800].includes(amount)) {
+  if (!isIgnoredFromDues && [70000, 77000, 50000, 55000, 54800].includes(amount)) {
     return '연주회비/정기회비';
   }
   return '뒤풀이/기타 입금';
@@ -217,6 +224,7 @@ export function buildIncomeSummary(
   duesRounds?: DuesRoundRule[] | null,
   categoryOverrides?: Record<string, string> | null,
   manualLinkedRoundByTxKey?: Record<string, string> | null,
+  ignoredDuesTxKeys?: Set<string> | null,
 ): { detail: IncomeDetailRow[]; summary: CategorySummaryRow[] } {
   const startMs = startDate ? dateStrToStartMs(startDate) : 0;
   const endMs = endDate ? dateStrToEndMs(endDate) : Number.MAX_SAFE_INTEGER;
@@ -243,7 +251,15 @@ export function buildIncomeSummary(
       categoryOverrides?.[tx.tx_key] ||
       categoryOverrides?.[String(tx.tx_id)] ||
       manualLinkedRoundByTxKey?.[tx.tx_key] ||
-      classifyIncome(tx.depositor, tx.memo, tx.deposit, rosterSet, mcSet, duesMap),
+      classifyIncome(
+        tx.depositor,
+        tx.memo,
+        tx.deposit,
+        rosterSet,
+        mcSet,
+        duesMap,
+        Boolean(ignoredDuesTxKeys?.has(tx.tx_key)),
+      ),
     기재내용: tx.depositor,
     메모: tx.memo,
     입금액: tx.deposit,
@@ -326,7 +342,14 @@ export function exportReconciliationExcel(
 ): Uint8Array {
   const wb = XLSX.utils.book_new();
   const isPersonalized = memberStatus.length > 0 && memberStatus[0].청구금액 !== undefined;
-  const safeRound = roundName.slice(0, 25).replace(/[\\/?*[\]:]/g, '_');
+  const RESERVED_SHEETS = new Set(['단원별_상세현황', '매칭된_입금내역', '확인필요_예외함', 'history', '_skkuo_sync']);
+  let safeRound = (roundName || '정산결과')
+    .replace(/[\\/?*[\]:]/g, '_')
+    .replace(/^'+|'+$/g, '')
+    .trim();
+  if (!safeRound) safeRound = '정산결과';
+  if (RESERVED_SHEETS.has(safeRound.toLowerCase())) safeRound = `${safeRound}_명단`;
+  safeRound = safeRound.slice(0, 25);
 
   // (균등 연주회비) Sheet 1: SKKUO 정통 2단 양식 (40th_autumn_concert.xlsx 동일 레이아웃)
   if (!isPersonalized && memberStatus.length > 0) {
@@ -421,14 +444,35 @@ export function exportReconciliationExcel(
   const amtCol0 = cols1.indexOf('납부금액');
   const totalRow1: unknown[] = new Array(cols1.length).fill('');
   totalRow1[0] = '합계 / 완납인원';
-  totalRow1[1] = {
-    t: 'n',
-    f: `COUNTIF(${colLetter(statusCol0)}2:${colLetter(statusCol0)}${lastDataRow1},"o")`,
-  };
-  totalRow1[amtCol0] = {
-    t: 'n',
-    f: `SUM(${colLetter(amtCol0)}2:${colLetter(amtCol0)}${lastDataRow1})`,
-  };
+  if (memberStatus.length > 0) {
+    if (isPersonalized) {
+      totalRow1[1] = { t: 'n', f: `SUM(B2:B${lastDataRow1})` };
+      totalRow1[statusCol0] = {
+        t: 'n',
+        f: `COUNTIF(${colLetter(statusCol0)}2:${colLetter(statusCol0)}${lastDataRow1},"o")`,
+      };
+      totalRow1[amtCol0] = {
+        t: 'n',
+        f: `SUM(${colLetter(amtCol0)}2:${colLetter(amtCol0)}${lastDataRow1})`,
+      };
+      const diffCol0 = cols1.indexOf('차액');
+      if (diffCol0 >= 0) {
+        totalRow1[diffCol0] = {
+          t: 'n',
+          f: `SUM(${colLetter(diffCol0)}2:${colLetter(diffCol0)}${lastDataRow1})`,
+        };
+      }
+    } else {
+      totalRow1[1] = {
+        t: 'n',
+        f: `COUNTIF(${colLetter(statusCol0)}2:${colLetter(statusCol0)}${lastDataRow1},"o")`,
+      };
+      totalRow1[amtCol0] = {
+        t: 'n',
+        f: `SUM(${colLetter(amtCol0)}2:${colLetter(amtCol0)}${lastDataRow1})`,
+      };
+    }
+  }
   aoa1.push(totalRow1);
 
   const amountCols1 = isPersonalized

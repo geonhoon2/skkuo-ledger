@@ -450,6 +450,11 @@ export function reconcilePayments(bankTxs: BankTx[], roster: string[], config: M
       rec.기재내용 = '';
       rec.매칭방식 = '수동조정';
       rec.비고 = '직접 미납 처리';
+      for (let i = matchedTxRecords.length - 1; i >= 0; i--) {
+        if (matchedTxRecords[i].단원명 === member) {
+          matchedTxRecords.splice(i, 1);
+        }
+      }
     }
   }
 
@@ -670,6 +675,11 @@ export function reconcilePersonalizedPayments(
       rec.기재내용 = '';
       rec.매칭방식 = '수동조정';
       rec.비고 = '직접 미납 처리';
+      for (let i = matchedTxRecords.length - 1; i >= 0; i--) {
+        if (matchedTxRecords[i].단원명 === member) {
+          matchedTxRecords.splice(i, 1);
+        }
+      }
     }
   }
 
