@@ -530,7 +530,16 @@ function LedgerWorkspace({
                 </HStack>
               }
             >
-              <VStack gap={2} paddingBlockStart={2}>
+              <VStack
+                gap={2}
+                padding={2}
+                style={{
+                  marginTop: 6,
+                  borderRadius: 10,
+                  border: '1px solid var(--color-border)',
+                  background: 'var(--color-background-muted)',
+                }}
+              >
                 {/* 1. Bank Excel Slot */}
                 <VStack gap={1}>
                   <HStack justify="between" align="center">
@@ -672,7 +681,9 @@ function LedgerWorkspace({
         </VStack>
       </SideNavSection>
 
-      <Divider />
+      <div style={{ padding: '6px 8px' }}>
+        <Divider />
+      </div>
 
           <SideNavSection title="협업 동기화">
             <SheetsSyncPanel

@@ -132,7 +132,16 @@ export function SheetsSyncPanel({
   };
 
   return (
-    <VStack gap={2} paddingInline={2} paddingBlock={1}>
+    <VStack
+      gap={2}
+      padding={2}
+      style={{
+        marginInline: 8,
+        borderRadius: 10,
+        border: '1px solid var(--color-border)',
+        background: 'var(--color-background-surface)',
+      }}
+    >
       <Collapsible
         defaultIsOpen={false}
         trigger={
