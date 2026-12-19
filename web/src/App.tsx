@@ -451,6 +451,36 @@ function LedgerWorkspace({
                     </span>
                   </button>
                 </VStack>
+                <Divider />
+                <VStack gap={0.5} align="center" paddingBlockStart={0.5}>
+                  <Text type="supporting" color="secondary" size="xsm">
+                    Contact · 39기 김건훈
+                  </Text>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText('geonhoon2@naver.com');
+                        toast.success('이메일(geonhoon2@naver.com)을 복사했습니다.');
+                      } catch {
+                        window.location.href = 'mailto:geonhoon2@naver.com';
+                      }
+                    }}
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      padding: 0,
+                      color: 'var(--color-text-secondary)',
+                      fontSize: '0.72rem',
+                      textDecoration: 'underline',
+                      textUnderlineOffset: '2px',
+                      cursor: 'pointer',
+                    }}
+                    title="클릭하여 이메일 주소 복사"
+                  >
+                    geonhoon2@naver.com
+                  </button>
+                </VStack>
               </VStack>
             </Collapsible>
             <HStack gap={1.5} align="center" justify="center">
