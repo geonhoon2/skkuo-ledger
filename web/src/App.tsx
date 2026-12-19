@@ -109,6 +109,8 @@ function LedgerWorkspace({
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [searchSeed, setSearchSeed] = useState('');
   const [isSideNavCollapsed, setIsSideNavCollapsed] = useState(false);
+  const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(false);
+  const syncedWorkHashRef = useRef<string>('');
   const [wipeProgress, setWipeProgress] = useState(0);
   const wipeTimerRef = useRef<number | null>(null);
   const wipeStartRef = useRef<number>(0);
@@ -141,6 +143,40 @@ function LedgerWorkspace({
 
   useEffect(() => () => cancelWipeHold(), []);
 
+  // 구글 시트 연결 중 수동 변경 발생 감지 & 탭 닫기 방지
+  useEffect(() => {
+    if (!appState) return;
+    if (appState.data_mode !== 'real' || !isSheetsReady(sheetsConfig)) {
+      setHasUnsyncedChanges(false);
+      return;
+    }
+    const curHash = JSON.stringify(appState.work_state);
+    if (!syncedWorkHashRef.current) {
+      syncedWorkHashRef.current = curHash;
+      setHasUnsyncedChanges(false);
+      return;
+    }
+    setHasUnsyncedChanges(curHash !== syncedWorkHashRef.current);
+  }, [appState?.work_state, appState?.data_mode, sheetsConfig]);
+
+  useEffect(() => {
+    if (!hasUnsyncedChanges) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [hasUnsyncedChanges]);
+
+  const markSheetsSynced = (stateOverride?: AppStatePayload) => {
+    const target = stateOverride ?? appState;
+    if (target) {
+      syncedWorkHashRef.current = JSON.stringify(target.work_state);
+    }
+    setHasUnsyncedChanges(false);
+  };
+
   useEffect(() => {
     let cancelled = false;
     api
@@ -149,6 +185,7 @@ function LedgerWorkspace({
         if (cancelled) return;
         setAppState(s);
         setRosterDraft(s.roster_text_raw || '');
+        syncedWorkHashRef.current = JSON.stringify(s.work_state);
 
         // 실제 모드 + 구글 시트 연결 상태면 앱 열기/새로고침 시 최신 공유 작업상태 자동 동기화
         const cfg = loadSheetsConfig();
@@ -165,6 +202,8 @@ function LedgerWorkspace({
               const merged = await api.importFromSheet({ workState: syncRes.workState });
               if (cancelled) return;
               setAppState(merged);
+              syncedWorkHashRef.current = JSON.stringify(merged.work_state);
+              setHasUnsyncedChanges(false);
               const nextCfg: SheetsConfig = { ...cfg, lastSyncedAt: syncRes.updatedAt };
               saveSheetsConfig(nextCfg);
               setSheetsConfig(nextCfg);
@@ -301,6 +340,7 @@ function LedgerWorkspace({
 
     const next = await api.resetWork();
     setAppState(next);
+    markSheetsSynced(next);
 
     if (sheetsConnected) {
       try {
@@ -332,6 +372,7 @@ function LedgerWorkspace({
     clearSheetsConfig();
     setSheetsConfig(defaultSheetsConfig());
     setAppState(next);
+    markSheetsSynced(next);
     setRosterDraft('');
     toast.info('캐시된 모든 업로드 파일, 작업 기록, 구글 시트 연결 정보를 PC에서 삭제했습니다.');
   };
@@ -783,6 +824,7 @@ function LedgerWorkspace({
               onAppStateChange={(next) => {
                 setAppState(next);
                 setRosterDraft(next.roster_text_raw || '');
+                markSheetsSynced(next);
               }}
             />
           </SideNavSection>
@@ -964,6 +1006,8 @@ function LedgerWorkspace({
                       onReviewCountChange={setReviewBadgeCount}
                       sheetsConfig={sheetsConfig}
                       onSheetsConfigChange={setSheetsConfig}
+                      hasUnsyncedChanges={hasUnsyncedChanges}
+                      onSheetsSynced={() => markSheetsSynced()}
                     />
                   )}
                   {activeTab === 'music_camp' && (
@@ -972,6 +1016,8 @@ function LedgerWorkspace({
                       onStateChange={setAppState}
                       sheetsConfig={sheetsConfig}
                       onSheetsConfigChange={setSheetsConfig}
+                      hasUnsyncedChanges={hasUnsyncedChanges}
+                      onSheetsSynced={() => markSheetsSynced()}
                     />
                   )}
                   {activeTab === 'ledger' && (
@@ -980,6 +1026,8 @@ function LedgerWorkspace({
                       onStateChange={setAppState}
                       sheetsConfig={sheetsConfig}
                       onSheetsConfigChange={setSheetsConfig}
+                      hasUnsyncedChanges={hasUnsyncedChanges}
+                      onSheetsSynced={() => markSheetsSynced()}
                     />
                   )}
                   {activeTab === 'search' && (

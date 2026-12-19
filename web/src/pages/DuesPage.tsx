@@ -76,6 +76,8 @@ interface DuesPageProps {
   onReviewCountChange?: (count: number) => void;
   sheetsConfig?: SheetsConfig;
   onSheetsConfigChange?: (next: SheetsConfig) => void;
+  hasUnsyncedChanges?: boolean;
+  onSheetsSynced?: () => void;
 }
 
 const CLUB_ACCOUNT = '우리 1005-903-992337 (성균관대 오케스트라)';
@@ -86,6 +88,8 @@ export function DuesPage({
   onReviewCountChange,
   sheetsConfig,
   onSheetsConfigChange,
+  hasUnsyncedChanges = false,
+  onSheetsSynced,
 }: DuesPageProps) {
   const [dmGridRef] = useAutoAnimate();
   const minD = appState.bank.min_date;
@@ -698,8 +702,8 @@ export function DuesPage({
               {loading && <Spinner size="sm" />}
               {sheetsConfig && isSheetsReady(sheetsConfig) && (
                 <Button
-                  label="구글 시트에 반영"
-                  variant="secondary"
+                  label={hasUnsyncedChanges ? '구글 시트에 반영 · 미반영' : '구글 시트에 반영'}
+                  variant={hasUnsyncedChanges ? 'primary' : 'secondary'}
                   size="sm"
                   icon={<CloudUpload size={15} />}
                   isLoading={syncingSheet}
@@ -707,7 +711,9 @@ export function DuesPage({
                   tooltip={
                     appState.data_mode === 'sample'
                       ? '샘플 체험 모드에서는 실제 구글 시트에 반영할 수 없습니다.'
-                      : undefined
+                      : hasUnsyncedChanges
+                        ? '아직 구글 시트에 저장되지 않은 변경 사항이 있습니다. 작업 후 눌러주세요.'
+                        : undefined
                   }
                   onClick={async () => {
                     if (!result || !sheetsConfig || appState.data_mode === 'sample') return;
@@ -734,6 +740,7 @@ export function DuesPage({
                         saveSheetsConfig(updated);
                         onSheetsConfigChange(updated);
                       }
+                      onSheetsSynced?.();
                       toast.success(`구글 시트 '${res.sheetName}' 탭에 ${res.rowCount}명 결과를 반영했습니다.`);
                     } catch (err) {
                       toast.error((err as Error).message);

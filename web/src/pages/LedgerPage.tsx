@@ -139,6 +139,8 @@ interface LedgerPageProps {
   onStateChange: (next: AppStatePayload) => void;
   sheetsConfig?: SheetsConfig;
   onSheetsConfigChange?: (next: SheetsConfig) => void;
+  hasUnsyncedChanges?: boolean;
+  onSheetsSynced?: () => void;
 }
 
 export function LedgerPage({
@@ -146,6 +148,8 @@ export function LedgerPage({
   onStateChange,
   sheetsConfig,
   onSheetsConfigChange,
+  hasUnsyncedChanges = false,
+  onSheetsSynced,
 }: LedgerPageProps) {
   const minD = appState.bank.min_date;
   const maxD = appState.bank.max_date;
@@ -475,8 +479,8 @@ export function LedgerPage({
             <HStack gap={2} align="center" wrap="wrap">
               {sheetsConfig && isSheetsReady(sheetsConfig) && (
                 <Button
-                  label="구글 시트에 반영"
-                  variant="secondary"
+                  label={hasUnsyncedChanges ? '구글 시트에 반영 · 미반영' : '구글 시트에 반영'}
+                  variant={hasUnsyncedChanges ? 'primary' : 'secondary'}
                   size="sm"
                   icon={<CloudUpload size={15} />}
                   isLoading={syncingSheet}
@@ -484,7 +488,9 @@ export function LedgerPage({
                   tooltip={
                     appState.data_mode === 'sample'
                       ? '샘플 체험 모드에서는 실제 구글 시트에 반영할 수 없습니다.'
-                      : undefined
+                      : hasUnsyncedChanges
+                        ? '아직 구글 시트에 저장되지 않은 변경 사항이 있습니다.'
+                        : undefined
                   }
                   onClick={async () => {
                     if (!data || !sheetsConfig || appState.data_mode === 'sample') return;
@@ -507,6 +513,7 @@ export function LedgerPage({
                         saveSheetsConfig(updated);
                         onSheetsConfigChange(updated);
                       }
+                      onSheetsSynced?.();
                       toast.success(
                         `구글 시트 '${res.expenseSheetName}'(${res.expenseCount}건)·'${res.donorSheetName}'(${res.donorCount}건) 업데이트 완료`,
                       );
