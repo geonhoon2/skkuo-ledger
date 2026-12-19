@@ -335,19 +335,17 @@ export function reconcilePayments(bankTxs: BankTx[], roster: string[], config: M
       });
       usedTxIds.add(row.tx_id);
     } else {
-      const reason =
-        amt >= 30000 && amt % 10000 === 0
-          ? '외부/후원 추정 (명단 미일치 · 만원 단위 입금)'
-          : '명단 미일치 (외부 입금/타인명의/오타 확인 필요)';
+      // 회비 기준금액(또는 할증금액)과 정확히 일치하는 명단 미일치 건은
+      // 부모님/가족 명의 대리입금 가능성이 높으므로 1순위로 올려 일괄 제외 사고 방지
       reviewTxRecords.push({
         tx_id: row.tx_id,
-        우선순위: '2순위(외부/후원)',
+        우선순위: '1순위(단원)',
         거래일시: row.date_str,
         기재내용: row.depositor,
         입금액: amt,
         메모: row.memo,
         추정단원: '-',
-        격리사유: reason,
+        격리사유: '대리입금 의심 (회비 금액 일치 · 타인명의/오타 확인 필요)',
       });
       usedTxIds.add(row.tx_id);
     }

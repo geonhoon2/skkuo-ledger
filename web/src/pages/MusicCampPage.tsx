@@ -77,9 +77,9 @@ export function MusicCampPage({
   }, [appState.music_camp.filename]);
 
   useEffect(() => {
-    if (minD && (!startDate || startDate < minD || startDate > maxD)) setStartDate(minD);
-    if (maxD && (!endDate || endDate < minD || endDate > maxD)) setEndDate(maxD);
-  }, [minD, maxD]);
+    if (minD) setStartDate(minD);
+    if (maxD) setEndDate(maxD);
+  }, [appState.bank.filename, minD, maxD]);
 
   useEffect(() => {
     if (!appState.bank.loaded || !appState.music_camp.loaded) {

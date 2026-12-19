@@ -45,8 +45,11 @@ import {
   CloudUpload,
   Download,
   Filter,
+  Lock,
   MessageSquareText,
+  RotateCcw,
   SlidersHorizontal,
+  Unlock,
   UserMinus,
   UserPlus,
   Users,
@@ -121,6 +124,7 @@ export function DuesPage({
   const [statusFilter, setStatusFilter] = useState<'all' | 'unpaid' | 'paid' | 'special'>('all');
   const [tableSearch, setTableSearch] = useState('');
   const [newMemberInput, setNewMemberInput] = useState('');
+  const [showRemovedPanel, setShowRemovedPanel] = useState(false);
   const [tablePage, setTablePage] = useState(1);
   const tablePageSize = 25;
 
@@ -131,13 +135,38 @@ export function DuesPage({
   const [reminderMsg, setReminderMsg] = useState('');
   const [copiedMsg, setCopiedMsg] = useState(false);
 
-  const handleTargetAmountChange = (v: number) => {
-    const clean = Math.max(0, v);
-    setTargetAmount(clean);
-    setSurchargeAmount(Math.round(clean * 0.1));
+  const syncLedgerRoundAmount = (label: string, amount: number, surcharge: number) => {
+    try {
+      const raw = localStorage.getItem('skkuo_ledger_dues_rounds');
+      const defaults = [
+        { label: '1차 연주회비', amount: 70000, surcharge: 7000 },
+        { label: '2차 연주회비', amount: 50000, surcharge: 5000 },
+        { label: '3차 연주회비', amount: 54800, surcharge: 5480 },
+      ];
+      const list: Array<{ label: string; amount: number; surcharge: number }> = raw
+        ? JSON.parse(raw)
+        : defaults;
+      const idx = list.findIndex((item) => item.label === label);
+      if (idx >= 0) {
+        list[idx] = { label, amount, surcharge };
+        localStorage.setItem('skkuo_ledger_dues_rounds', JSON.stringify(list));
+      }
+    } catch {
+      // ignore storage errors
+    }
   };
 
-  // Sync date bounds when bank dataset changes
+  const handleTargetAmountChange = (v: number) => {
+    const clean = Math.max(0, v);
+    const nextSur = Math.round(clean * 0.1);
+    setTargetAmount(clean);
+    setSurchargeAmount(nextSur);
+    if (preset === 'r1' || preset === 'r2' || preset === 'r3') {
+      syncLedgerRoundAmount(roundName, clean, nextSur);
+    }
+  };
+
+  // Sync date bounds whenever a new bank dataset is uploaded
   useEffect(() => {
     if (!minD || !maxD) return;
     if (appState.data_mode === 'sample' && preset === 'r2') {
@@ -145,9 +174,9 @@ export function DuesPage({
       setEndDate(clampDate('2026-09-11', minD, maxD));
       return;
     }
-    if (!startDate || startDate < minD || startDate > maxD) setStartDate(minD);
-    if (!endDate || endDate < minD || endDate > maxD) setEndDate(maxD);
-  }, [minD, maxD, appState.data_mode]);
+    setStartDate(minD);
+    setEndDate(maxD);
+  }, [appState.bank.filename, minD, maxD, appState.data_mode]);
 
   const applyPreset = (nextPreset: string) => {
     const p = nextPreset as PresetId;
@@ -503,13 +532,13 @@ export function DuesPage({
   );
 
   const handleManualLink = async (txId: number, member: string, amount: number) => {
-    const next = await api.manualLink('dues', txId, member, amount);
+    const next = await api.manualLink('dues', txId, member, amount, roundName);
     onStateChange(next);
-    toast.success(`${member} 단원 완납 반영 (${fmtKRW(amount)})`, {
+    toast.success(`[${roundName}] ${member} 단원 완납 반영 (${fmtKRW(amount)})`, {
       action: {
         label: '되돌리기',
         onClick: async () => {
-          const undone = await api.undoWork('dues', txId);
+          const undone = await api.undoWork('dues', txId, roundName);
           onStateChange(undone);
           toast.info(`${member} 단원 완납 반영을 취소했습니다.`);
         },
@@ -518,13 +547,13 @@ export function DuesPage({
   };
 
   const handleIgnore = async (txId: number) => {
-    const next = await api.ignoreTx('dues', [txId]);
+    const next = await api.ignoreTx('dues', [txId], roundName);
     onStateChange(next);
-    toast.info('해당 입금을 회비 대조에서 제외했습니다.', {
+    toast.info(`[${roundName}] 해당 입금을 회비 대조에서 제외했습니다.`, {
       action: {
         label: '되돌리기',
         onClick: async () => {
-          const undone = await api.undoWork('dues', txId);
+          const undone = await api.undoWork('dues', txId, roundName);
           onStateChange(undone);
           toast.info('제외 처리를 되돌렸습니다.');
         },
@@ -533,15 +562,15 @@ export function DuesPage({
   };
 
   const handleBulkIgnore = async (txIds: number[]) => {
-    const next = await api.ignoreTx('dues', txIds);
+    const next = await api.ignoreTx('dues', txIds, roundName);
     onStateChange(next);
-    toast.info(`외부·후원 추정 ${txIds.length}건을 일괄 회비 제외했습니다.`, {
+    toast.info(`[${roundName}] 외부·후원 추정 ${txIds.length}건을 일괄 회비 제외했습니다.`, {
       action: {
         label: '모두 되돌리기',
         onClick: async () => {
           let latest = next;
           for (const id of txIds) {
-            latest = await api.undoWork('dues', id);
+            latest = await api.undoWork('dues', id, roundName);
           }
           onStateChange(latest);
           toast.info(`${txIds.length}건 일괄 제외를 취소했습니다.`);
@@ -901,6 +930,37 @@ export function DuesPage({
                 <HStack gap={2} align="center" wrap="wrap">
                   <Heading level={3} style={{ letterSpacing: '-0.018em' }}>단원별 납부 현황</Heading>
                   <Badge label={`${filteredMembers.length}명`} variant="neutral" />
+                  <Button
+                    label={result.roster_locked ? '명단 고정됨' : '명단 고정'}
+                    variant={result.roster_locked ? 'secondary' : 'ghost'}
+                    size="sm"
+                    icon={result.roster_locked ? <Lock size={13} /> : <Unlock size={13} />}
+                    tooltip={
+                      result.roster_locked
+                        ? `[${roundName}] 명단이 스냅샷 고정되어 있습니다. 클릭하면 해제하고 최신 명단을 따릅니다.`
+                        : `현재 [${roundName}] 명단을 고정합니다. 나중에 새 단원 명단을 올려도 이 차수 명단은 바뀌지 않습니다.`
+                    }
+                    onClick={async () => {
+                      if (result.roster_locked) {
+                        const next = await api.unlockRoundRoster(roundName);
+                        onStateChange(next);
+                        toast.info(`[${roundName}] 명단 고정을 해제했습니다. (최신 명단 반영)`);
+                      } else {
+                        const next = await api.lockRoundRoster(roundName, result.roster);
+                        onStateChange(next);
+                        toast.success(`[${roundName}] 명단(${result.roster.length}명)을 고정했습니다. 새 명단을 올려도 유지됩니다.`);
+                      }
+                    }}
+                  />
+                  {(result.removed_members?.length ?? 0) > 0 && (
+                    <Button
+                      label={`제외 인원 (${result.removed_members!.length}명)`}
+                      variant={showRemovedPanel ? 'secondary' : 'ghost'}
+                      size="sm"
+                      icon={<RotateCcw size={13} />}
+                      onClick={() => setShowRemovedPanel((v) => !v)}
+                    />
+                  )}
                   <SegmentedControl
                     label="납부 상태 필터"
                     value={statusFilter}
@@ -956,6 +1016,37 @@ export function DuesPage({
                 </HStack>
               }
             />
+
+            {showRemovedPanel && (result.removed_members?.length ?? 0) > 0 && (
+              <HStack
+                gap={2}
+                align="center"
+                wrap="wrap"
+                paddingInline={4}
+                paddingBlock={2}
+                style={{
+                  borderBottom: '1px solid var(--color-border)',
+                  background: 'var(--color-background-muted)',
+                }}
+              >
+                <Text type="supporting" weight="semibold" color="secondary">
+                  [{roundName}] 제외된 인원 (클릭 시 복원):
+                </Text>
+                {result.removed_members!.map((name) => (
+                  <Token
+                    key={name}
+                    label={`${name} ↺`}
+                    color="orange"
+                    size="sm"
+                    onClick={async () => {
+                      const next = await api.addRosterMembers(name, roundName);
+                      onStateChange(next);
+                      toast.success(`'${name}' 단원을 [${roundName}] 명단에 복원했습니다.`);
+                    }}
+                  />
+                ))}
+              </HStack>
+            )}
 
             <Table<MemberStatusRow>
               data={pagedMembers}

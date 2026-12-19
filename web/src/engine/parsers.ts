@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 
 export interface BankTx {
   tx_id: number;
+  tx_key: string;
   no: number;
   dtMs: number;
   date_str: string;
@@ -13,6 +14,10 @@ export interface BankTx {
   balance: number;
   branch: string;
   memo: string;
+}
+
+export function buildTxKey(tx: Pick<BankTx, 'date_str' | 'depositor' | 'deposit' | 'withdrawal' | 'balance'>): string {
+  return `${tx.date_str}|${tx.depositor}|${tx.deposit}|${tx.withdrawal}|${tx.balance}`;
 }
 
 export interface ParsedBankResult {
@@ -341,16 +346,15 @@ export async function parseWooriBankExcel(raw: Uint8Array, filename = ''): Promi
   };
   for (let idx = 0; idx < headerIdx; idx++) {
     const row = rows[idx] ?? [];
-    const line = row
-      .map((c) => cellStr(c))
-      .filter(Boolean)
-      .join(' ');
+    // 병합 셀(A2:J2 등)에 동일 문자열이 반복되므로 중복 제거 후 메타 파싱
+    const uniqueCells = Array.from(new Set(row.map((c) => cellStr(c)).filter(Boolean)));
+    const line = uniqueCells.join(' ');
     if (line.includes('조회기간')) {
       const m = line.match(/조회기간\s*:\s*([0-9.~\-]+)/);
       if (m) meta.period = m[1];
     }
     if (line.includes('예금주')) {
-      const m = line.match(/예금주\s*:\s*(.+)$/);
+      const m = line.match(/예금주\s*:\s*([^\n]+)$/);
       if (m) meta.holder = m[1].trim();
     }
   }
@@ -385,17 +389,29 @@ export async function parseWooriBankExcel(raw: Uint8Array, filename = ''): Promi
     const dtParsed = parseBankDateTime(dtCell);
     if (!dtParsed) continue;
 
+    const depositor = cellStr(getCell(row, '기재내용'));
+    const withdrawal = parseAmount(getCell(row, '지급(원)'));
+    const deposit = parseAmount(getCell(row, '입금(원)'));
+    const balance = parseAmount(getCell(row, '거래후 잔액(원)'));
+
     records.push({
       _origIdx: records.length,
       tx_id: 0,
+      tx_key: buildTxKey({
+        date_str: dtParsed.date_str,
+        depositor,
+        deposit,
+        withdrawal,
+        balance,
+      }),
       no: noRaw ? Math.trunc(Number(noRaw)) : records.length + 1,
       dtMs: dtParsed.dtMs,
       date_str: dtParsed.date_str,
       type: cellStr(getCell(row, '적요')),
-      depositor: cellStr(getCell(row, '기재내용')),
-      withdrawal: parseAmount(getCell(row, '지급(원)')),
-      deposit: parseAmount(getCell(row, '입금(원)')),
-      balance: parseAmount(getCell(row, '거래후 잔액(원)')),
+      depositor,
+      withdrawal,
+      deposit,
+      balance,
       branch: cellStr(getCell(row, '취급점')),
       memo: cellStr(getCell(row, '메모')),
     });
@@ -410,6 +426,7 @@ export async function parseWooriBankExcel(raw: Uint8Array, filename = ''): Promi
 
   const txs: BankTx[] = records.map((rec, idx) => ({
     tx_id: idx + 1,
+    tx_key: rec.tx_key,
     no: rec.no,
     dtMs: rec.dtMs,
     date_str: rec.date_str,

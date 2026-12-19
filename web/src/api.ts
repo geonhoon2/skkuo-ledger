@@ -59,10 +59,48 @@ let realBankSlot: CachedSlotBytes | null = null;
 let realBankParsed: ParsedBankResult | null = null;
 
 // 샘플 체험 모드 전용 작업 상태 (실제 파일 work_state 오염 원천 차단)
-let sampleManualLinks: Record<number, ManualLinkEntry> = {};
-let sampleIgnoredTxIds: number[] = [];
+let sampleManualLinksByRound: Record<string, Record<string, ManualLinkEntry>> = {};
+let sampleIgnoredByRound: Record<string, string[]> = {};
 let sampleDuesOverrides: Record<string, 'paid' | 'unpaid'> = {};
-let sampleSettledByRound: Record<string, number[]> = {};
+let sampleSettledByRound: Record<string, string[]> = {};
+let sampleRosterSnapshotByRound: Record<string, string[]> = {};
+
+function findTxKeyById(txId: number): string | null {
+  const { parsed } = getActiveBank();
+  if (!parsed) return null;
+  const hit = parsed.txs.find((t) => t.tx_id === txId);
+  return hit ? hit.tx_key : null;
+}
+
+function mapKeyLinksToTxIds(
+  bankTxs: BankTx[],
+  linksByKey?: Record<string, ManualLinkEntry>,
+): Record<number, ManualLinkEntry> {
+  const out: Record<number, ManualLinkEntry> = {};
+  if (!linksByKey) return out;
+  const keyToId = new Map<string, number>(bankTxs.map((t) => [t.tx_key, t.tx_id]));
+  for (const [k, v] of Object.entries(linksByKey)) {
+    const mappedId = keyToId.get(k);
+    if (mappedId !== undefined) {
+      out[mappedId] = v;
+    } else if (/^\d+$/.test(k)) {
+      // 레거시 tx_id 키 하위 호환
+      out[Number(k)] = v;
+    }
+  }
+  return out;
+}
+
+function mapKeysToTxIdSet(bankTxs: BankTx[], keys?: string[]): Set<number> {
+  const out = new Set<number>();
+  if (!keys || keys.length === 0) return out;
+  const keyToId = new Map<string, number>(bankTxs.map((t) => [t.tx_key, t.tx_id]));
+  for (const k of keys) {
+    const mappedId = keyToId.get(k);
+    if (mappedId !== undefined) out.add(mappedId);
+  }
+  return out;
+}
 
 let realRosterSlot: CachedSlotBytes | null = null;
 let realMcSlot: CachedSlotBytes | null = null;
@@ -313,10 +351,24 @@ async function getMcInfo(): Promise<MusicCampMeta> {
   }
 }
 
-function serializeLinks(d: Record<number, ManualLinkEntry>): Record<string, { member: string; amount: number | null }> {
+function serializeLinksStr(
+  d?: Record<string, ManualLinkEntry>,
+): Record<string, { member: string; amount: number | null }> {
   const out: Record<string, { member: string; amount: number | null }> = {};
+  if (!d) return out;
   for (const [k, v] of Object.entries(d)) {
     out[String(k)] = { member: v.member, amount: v.amount };
+  }
+  return out;
+}
+
+function serializeLinksByRound(
+  src?: Record<string, Record<string, ManualLinkEntry>>,
+): Record<string, Record<string, { member: string; amount: number | null }>> {
+  const out: Record<string, Record<string, { member: string; amount: number | null }>> = {};
+  if (!src) return out;
+  for (const [r, map] of Object.entries(src)) {
+    out[r] = serializeLinksStr(map);
   }
   return out;
 }
@@ -326,12 +378,20 @@ async function buildStatePayload(): Promise<AppStatePayload> {
   const { info: rosterInfo } = await getActiveRoster();
   const mcInfo = await getMcInfo();
 
-  const activeManualLinks =
-    metaState.data_mode === 'sample' ? sampleManualLinks : metaState.manual_links;
-  const activeIgnoredIds =
-    metaState.data_mode === 'sample' ? sampleIgnoredTxIds : metaState.ignored_tx_ids;
-  const activeDuesOverrides =
-    metaState.data_mode === 'sample' ? sampleDuesOverrides : metaState.dues_member_overrides;
+  const isSample = metaState.data_mode === 'sample';
+  const activeManualLinksByRound = isSample
+    ? sampleManualLinksByRound
+    : (metaState.manual_links_by_round ?? {});
+  const activeIgnoredByRound = isSample
+    ? sampleIgnoredByRound
+    : (metaState.ignored_tx_by_round ?? {});
+  const activeDuesOverrides = isSample ? sampleDuesOverrides : metaState.dues_member_overrides;
+  const activeSettledByRound = isSample
+    ? sampleSettledByRound
+    : (metaState.settled_tx_by_round ?? {});
+  const activeSnapshots = isSample
+    ? sampleRosterSnapshotByRound
+    : (metaState.roster_snapshot_by_round ?? {});
 
   return {
     data_mode: metaState.data_mode,
@@ -350,20 +410,21 @@ async function buildStatePayload(): Promise<AppStatePayload> {
     music_camp: mcInfo,
     default_exclude_keywords: [...DEFAULT_EXCLUDE_KEYWORDS],
     work_state: {
-      manual_links: serializeLinks(activeManualLinks),
-      ignored_tx_ids: [...activeIgnoredIds].sort((a, b) => a - b),
-      mc_manual_links: serializeLinks(metaState.mc_manual_links),
-      mc_ignored_tx_ids: [...metaState.mc_ignored_tx_ids].sort((a, b) => a - b),
+      manual_links: {},
+      ignored_tx_ids: [],
+      manual_links_by_round: serializeLinksByRound(activeManualLinksByRound),
+      ignored_tx_by_round: { ...activeIgnoredByRound },
+      mc_manual_links: serializeLinksStr(metaState.mc_manual_links),
+      mc_ignored_tx_ids: [...(metaState.mc_ignored_tx_ids ?? [])].sort((a, b) => a - b),
+      mc_ignored_tx_keys: [...(metaState.mc_ignored_tx_keys ?? [])],
       dues_member_overrides: { ...activeDuesOverrides },
       mc_member_overrides: { ...metaState.mc_member_overrides },
-      expense_cat_overrides: Object.fromEntries(
-        Object.entries(metaState.expense_cat_overrides).map(([k, v]) => [String(k), v]),
-      ),
-      income_cat_overrides: Object.fromEntries(
-        Object.entries(metaState.income_cat_overrides).map(([k, v]) => [String(k), v]),
-      ),
+      expense_cat_overrides: { ...(metaState.expense_cat_overrides ?? {}) },
+      income_cat_overrides: { ...(metaState.income_cat_overrides ?? {}) },
       roster_added_by_round: { ...(metaState.roster_added_by_round ?? {}) },
       roster_removed_by_round: { ...(metaState.roster_removed_by_round ?? {}) },
+      roster_snapshot_by_round: { ...activeSnapshots },
+      settled_tx_by_round: { ...activeSettledByRound },
     },
   };
 }
@@ -429,18 +490,10 @@ export const api = {
     await ensureInitialized();
     const bytes = new Uint8Array(await file.arrayBuffer());
     const parsed = await parseWooriBankExcel(bytes, file.name);
-    const prevMinDate = realBankParsed?.meta.min_date ?? '';
-    // 다른 시작일(다른 기간)의 거래내역 파일로 교체되면 기존 tx_id 기반 수동 링크/제외 기록이
-    // 새 파일의 엉뚱한 거래번호와 충돌하므로 자동 초기화 (같은 시작일 누적 파일은 보존)
-    if (!prevMinDate || prevMinDate !== parsed.meta.min_date) {
-      metaState.manual_links = {};
-      metaState.ignored_tx_ids = [];
-      metaState.mc_manual_links = {};
-      metaState.mc_ignored_tx_ids = [];
-      metaState.expense_cat_overrides = {};
-      metaState.income_cat_overrides = {};
-      metaState.settled_tx_by_round = {};
-    }
+    // 레거시 숫자 tx_id 기반 기록만 비우고, tx_key(거래 고유 지문) 기반 수동 연결·제외·카테고리 수정은 영구 보존!
+    metaState.manual_links = {};
+    metaState.ignored_tx_ids = [];
+    metaState.mc_ignored_tx_ids = [];
     realBankSlot = { filename: file.name, bytes };
     realBankParsed = parsed;
     metaState.data_mode = 'real';
@@ -466,9 +519,33 @@ export const api = {
     metaState.roster_sheet = parsed.selectedSheet;
     metaState.roster_added = [];
     metaState.roster_removed = [];
-    metaState.roster_added_by_round = {};
-    metaState.roster_removed_by_round = {};
+    // 이미 고정(스냅샷)해 둔 이전 차수 명단과 차수별 편집 기록은 보존
     await saveFileSlot('roster', file.name, bytes);
+    savePersistedMeta(metaState);
+    return buildStatePayload();
+  },
+
+  lockRoundRoster: async (roundName: string, members: string[]): Promise<AppStatePayload> => {
+    await ensureInitialized();
+    if (metaState.data_mode === 'sample') {
+      sampleRosterSnapshotByRound[roundName] = [...members];
+      return buildStatePayload();
+    }
+    metaState.roster_snapshot_by_round = metaState.roster_snapshot_by_round ?? {};
+    metaState.roster_snapshot_by_round[roundName] = [...members];
+    savePersistedMeta(metaState);
+    return buildStatePayload();
+  },
+
+  unlockRoundRoster: async (roundName: string): Promise<AppStatePayload> => {
+    await ensureInitialized();
+    if (metaState.data_mode === 'sample') {
+      delete sampleRosterSnapshotByRound[roundName];
+      return buildStatePayload();
+    }
+    if (metaState.roster_snapshot_by_round) {
+      delete metaState.roster_snapshot_by_round[roundName];
+    }
     savePersistedMeta(metaState);
     return buildStatePayload();
   },
@@ -568,68 +645,110 @@ export const api = {
     return buildStatePayload();
   },
 
-  manualLink: async (scope: 'dues' | 'mc', tx_id: number, member: string, amount: number): Promise<AppStatePayload> => {
+  manualLink: async (
+    scope: 'dues' | 'mc',
+    tx_id: number,
+    member: string,
+    amount: number,
+    roundName = '1차 연주회비',
+  ): Promise<AppStatePayload> => {
     await ensureInitialized();
     const entry: ManualLinkEntry = { member, amount: Math.trunc(amount) };
+    const txKey = findTxKeyById(tx_id) ?? String(tx_id);
+
     if (metaState.data_mode === 'sample' && scope === 'dues') {
-      sampleManualLinks[tx_id] = entry;
-      sampleIgnoredTxIds = sampleIgnoredTxIds.filter((id) => id !== tx_id);
+      sampleManualLinksByRound[roundName] = sampleManualLinksByRound[roundName] ?? {};
+      sampleManualLinksByRound[roundName][txKey] = entry;
+      sampleIgnoredByRound[roundName] = (sampleIgnoredByRound[roundName] ?? []).filter((k) => k !== txKey);
       return buildStatePayload();
     }
     if (scope === 'dues') {
-      metaState.manual_links[tx_id] = entry;
-      metaState.ignored_tx_ids = metaState.ignored_tx_ids.filter((id) => id !== tx_id);
+      metaState.manual_links_by_round = metaState.manual_links_by_round ?? {};
+      metaState.ignored_tx_by_round = metaState.ignored_tx_by_round ?? {};
+      metaState.manual_links_by_round[roundName] = metaState.manual_links_by_round[roundName] ?? {};
+      metaState.manual_links_by_round[roundName][txKey] = entry;
+      metaState.ignored_tx_by_round[roundName] = (metaState.ignored_tx_by_round[roundName] ?? []).filter(
+        (k) => k !== txKey,
+      );
     } else {
-      metaState.mc_manual_links[tx_id] = entry;
-      metaState.mc_ignored_tx_ids = metaState.mc_ignored_tx_ids.filter((id) => id !== tx_id);
+      metaState.mc_manual_links = metaState.mc_manual_links ?? {};
+      metaState.mc_manual_links[txKey] = entry;
+      metaState.mc_ignored_tx_keys = (metaState.mc_ignored_tx_keys ?? []).filter((k) => k !== txKey);
+      metaState.mc_ignored_tx_ids = (metaState.mc_ignored_tx_ids ?? []).filter((id) => id !== tx_id);
     }
     savePersistedMeta(metaState);
     return buildStatePayload();
   },
 
-  ignoreTx: async (scope: 'dues' | 'mc', tx_ids: number[]): Promise<AppStatePayload> => {
+  ignoreTx: async (
+    scope: 'dues' | 'mc',
+    tx_ids: number[],
+    roundName = '1차 연주회비',
+  ): Promise<AppStatePayload> => {
     await ensureInitialized();
+    const txKeys = tx_ids.map((id) => findTxKeyById(id) ?? String(id));
+
     if (metaState.data_mode === 'sample' && scope === 'dues') {
-      const set = new Set(sampleIgnoredTxIds);
-      for (const id of tx_ids) {
-        set.add(id);
-        delete sampleManualLinks[id];
+      const set = new Set(sampleIgnoredByRound[roundName] ?? []);
+      sampleManualLinksByRound[roundName] = sampleManualLinksByRound[roundName] ?? {};
+      for (const k of txKeys) {
+        set.add(k);
+        delete sampleManualLinksByRound[roundName][k];
       }
-      sampleIgnoredTxIds = Array.from(set);
+      sampleIgnoredByRound[roundName] = Array.from(set);
       return buildStatePayload();
     }
     if (scope === 'dues') {
-      const set = new Set(metaState.ignored_tx_ids);
-      for (const id of tx_ids) {
-        set.add(id);
-        delete metaState.manual_links[id];
+      metaState.ignored_tx_by_round = metaState.ignored_tx_by_round ?? {};
+      metaState.manual_links_by_round = metaState.manual_links_by_round ?? {};
+      const set = new Set(metaState.ignored_tx_by_round[roundName] ?? []);
+      metaState.manual_links_by_round[roundName] = metaState.manual_links_by_round[roundName] ?? {};
+      for (const k of txKeys) {
+        set.add(k);
+        delete metaState.manual_links_by_round[roundName][k];
       }
-      metaState.ignored_tx_ids = Array.from(set);
+      metaState.ignored_tx_by_round[roundName] = Array.from(set);
     } else {
-      const set = new Set(metaState.mc_ignored_tx_ids);
-      for (const id of tx_ids) {
-        set.add(id);
-        delete metaState.mc_manual_links[id];
+      const set = new Set(metaState.mc_ignored_tx_keys ?? []);
+      metaState.mc_manual_links = metaState.mc_manual_links ?? {};
+      for (const k of txKeys) {
+        set.add(k);
+        delete metaState.mc_manual_links[k];
       }
-      metaState.mc_ignored_tx_ids = Array.from(set);
+      metaState.mc_ignored_tx_keys = Array.from(set);
     }
     savePersistedMeta(metaState);
     return buildStatePayload();
   },
 
-  undoWork: async (scope: 'dues' | 'mc', tx_id: number): Promise<AppStatePayload> => {
+  undoWork: async (
+    scope: 'dues' | 'mc',
+    tx_id: number,
+    roundName = '1차 연주회비',
+  ): Promise<AppStatePayload> => {
     await ensureInitialized();
+    const txKey = findTxKeyById(tx_id) ?? String(tx_id);
+
     if (metaState.data_mode === 'sample' && scope === 'dues') {
-      delete sampleManualLinks[tx_id];
-      sampleIgnoredTxIds = sampleIgnoredTxIds.filter((id) => id !== tx_id);
+      if (sampleManualLinksByRound[roundName]) {
+        delete sampleManualLinksByRound[roundName][txKey];
+      }
+      sampleIgnoredByRound[roundName] = (sampleIgnoredByRound[roundName] ?? []).filter((k) => k !== txKey);
       return buildStatePayload();
     }
     if (scope === 'dues') {
-      delete metaState.manual_links[tx_id];
-      metaState.ignored_tx_ids = metaState.ignored_tx_ids.filter((id) => id !== tx_id);
+      if (metaState.manual_links_by_round?.[roundName]) {
+        delete metaState.manual_links_by_round[roundName][txKey];
+      }
+      if (metaState.ignored_tx_by_round?.[roundName]) {
+        metaState.ignored_tx_by_round[roundName] = metaState.ignored_tx_by_round[roundName].filter(
+          (k) => k !== txKey,
+        );
+      }
     } else {
-      delete metaState.mc_manual_links[tx_id];
-      metaState.mc_ignored_tx_ids = metaState.mc_ignored_tx_ids.filter((id) => id !== tx_id);
+      delete metaState.mc_manual_links[txKey];
+      metaState.mc_ignored_tx_keys = (metaState.mc_ignored_tx_keys ?? []).filter((k) => k !== txKey);
+      metaState.mc_ignored_tx_ids = (metaState.mc_ignored_tx_ids ?? []).filter((id) => id !== tx_id);
     }
     savePersistedMeta(metaState);
     return buildStatePayload();
@@ -637,13 +756,17 @@ export const api = {
 
   resetWork: async (): Promise<AppStatePayload> => {
     await ensureInitialized();
-    sampleManualLinks = {};
-    sampleIgnoredTxIds = [];
+    sampleManualLinksByRound = {};
+    sampleIgnoredByRound = {};
     sampleDuesOverrides = {};
     sampleSettledByRound = {};
+    sampleRosterSnapshotByRound = {};
     metaState.manual_links = {};
     metaState.ignored_tx_ids = [];
+    metaState.manual_links_by_round = {};
+    metaState.ignored_tx_by_round = {};
     metaState.mc_manual_links = {};
+    metaState.mc_ignored_tx_keys = [];
     metaState.mc_ignored_tx_ids = [];
     metaState.dues_member_overrides = {};
     metaState.mc_member_overrides = {};
@@ -651,6 +774,7 @@ export const api = {
     metaState.income_cat_overrides = {};
     metaState.roster_added_by_round = {};
     metaState.roster_removed_by_round = {};
+    metaState.roster_snapshot_by_round = {};
     metaState.settled_tx_by_round = {};
     savePersistedMeta(metaState);
     return buildStatePayload();
@@ -687,10 +811,12 @@ export const api = {
   ): Promise<AppStatePayload> => {
     await ensureInitialized();
     const target = kind === 'expense' ? metaState.expense_cat_overrides : metaState.income_cat_overrides;
+    const txKey = findTxKeyById(tx_id) ?? String(tx_id);
     if (!category) {
-      delete target[tx_id];
+      delete target[txKey];
+      delete target[String(tx_id)];
     } else {
-      target[tx_id] = category;
+      target[txKey] = category;
     }
     savePersistedMeta(metaState);
     return buildStatePayload();
@@ -719,32 +845,42 @@ export const api = {
     }
     if (payload.workState) {
       const ws = payload.workState;
-      const toNumLinks = (src?: Record<string, { member: string; amount: number | null }>) => {
-        const out: Record<number, ManualLinkEntry> = {};
+      const toStrLinks = (src?: Record<string, { member: string; amount: number | null }>) => {
+        const out: Record<string, ManualLinkEntry> = {};
         if (!src) return out;
         for (const [k, v] of Object.entries(src)) {
-          out[Number(k)] = { member: String(v.member), amount: v.amount === null ? null : Number(v.amount) };
+          out[String(k)] = { member: String(v.member), amount: v.amount === null ? null : Number(v.amount) };
         }
         return out;
       };
-      const toNumStr = (src?: Record<string, string>) => {
-        const out: Record<number, string> = {};
+      const toStrStr = (src?: Record<string, string>) => {
+        const out: Record<string, string> = {};
         if (!src) return out;
         for (const [k, v] of Object.entries(src)) {
-          out[Number(k)] = String(v);
+          out[String(k)] = String(v);
         }
         return out;
       };
-      metaState.manual_links = toNumLinks(ws.manual_links);
-      metaState.ignored_tx_ids = Array.isArray(ws.ignored_tx_ids) ? ws.ignored_tx_ids.map(Number) : [];
-      metaState.mc_manual_links = toNumLinks(ws.mc_manual_links);
+      metaState.manual_links_by_round = {};
+      if (ws.manual_links_by_round) {
+        for (const [r, map] of Object.entries(ws.manual_links_by_round)) {
+          metaState.manual_links_by_round[r] = toStrLinks(map);
+        }
+      }
+      metaState.ignored_tx_by_round = { ...(ws.ignored_tx_by_round ?? {}) };
+      metaState.mc_manual_links = toStrLinks(ws.mc_manual_links);
+      metaState.mc_ignored_tx_keys = Array.isArray(ws.mc_ignored_tx_keys)
+        ? ws.mc_ignored_tx_keys.map(String)
+        : [];
       metaState.mc_ignored_tx_ids = Array.isArray(ws.mc_ignored_tx_ids) ? ws.mc_ignored_tx_ids.map(Number) : [];
       metaState.dues_member_overrides = { ...(ws.dues_member_overrides ?? {}) };
       metaState.mc_member_overrides = { ...(ws.mc_member_overrides ?? {}) };
-      metaState.expense_cat_overrides = toNumStr(ws.expense_cat_overrides);
-      metaState.income_cat_overrides = toNumStr(ws.income_cat_overrides);
+      metaState.expense_cat_overrides = toStrStr(ws.expense_cat_overrides);
+      metaState.income_cat_overrides = toStrStr(ws.income_cat_overrides);
       metaState.roster_added_by_round = { ...(ws.roster_added_by_round ?? {}) };
       metaState.roster_removed_by_round = { ...(ws.roster_removed_by_round ?? {}) };
+      metaState.roster_snapshot_by_round = { ...(ws.roster_snapshot_by_round ?? {}) };
+      metaState.settled_tx_by_round = { ...(ws.settled_tx_by_round ?? {}) };
     }
     savePersistedMeta(metaState);
     return buildStatePayload();
@@ -764,14 +900,20 @@ export const api = {
     await ensureInitialized();
     const { parsed: bankParsed } = getActiveBank();
     if (!bankParsed) throw new Error('거래내역 엑셀을 먼저 불러와 주세요.');
+    const isSample = metaState.data_mode === 'sample';
+    const snapshots = isSample
+      ? sampleRosterSnapshotByRound
+      : (metaState.roster_snapshot_by_round ?? {});
+    const lockedRoster = snapshots[payload.round_name];
     const { members: baseRoster } = await getActiveRoster();
-    const roster = applyRosterEdits(baseRoster, payload.round_name);
+    const roster = lockedRoster
+      ? applyRosterEdits(lockedRoster, payload.round_name)
+      : applyRosterEdits(baseRoster, payload.round_name);
     if (roster.length === 0) throw new Error('단원 명단을 먼저 불러와 주세요.');
 
     const startDate = payload.start_date || bankParsed.meta.min_date;
     const endDate = payload.end_date || bankParsed.meta.max_date;
 
-    const isSample = metaState.data_mode === 'sample';
     const roundPrefix = `${payload.round_name}::`;
     const activeDuesOverrides = isSample ? sampleDuesOverrides : metaState.dues_member_overrides;
     const roundOverrides: Record<string, 'paid' | 'unpaid'> = {};
@@ -781,24 +923,32 @@ export const api = {
       }
     }
 
-    const activeLinks = isSample ? sampleManualLinks : metaState.manual_links;
-    const activeIgnored = isSample ? sampleIgnoredTxIds : metaState.ignored_tx_ids;
+    const linksByRound = isSample
+      ? sampleManualLinksByRound
+      : (metaState.manual_links_by_round ?? {});
+    const ignoredByRound = isSample
+      ? sampleIgnoredByRound
+      : (metaState.ignored_tx_by_round ?? {});
     const settledMap = isSample
       ? sampleSettledByRound
       : (metaState.settled_tx_by_round ?? (metaState.settled_tx_by_round = {}));
 
-    // 다른 차수에서 이미 전액 완납 매칭된 거래 ID 수집
+    const activeLinks = mapKeyLinksToTxIds(bankParsed.txs, linksByRound[payload.round_name]);
+    const activeIgnoredSet = mapKeysToTxIdSet(bankParsed.txs, ignoredByRound[payload.round_name]);
+
+    // 다른 차수에서 이미 전액 완납 매칭된 거래 지문(tx_key) 수집
     const excludeOtherRounds = payload.exclude_other_rounds ?? true;
-    const otherRoundTxIds = new Set<number>();
+    const otherRoundKeys: string[] = [];
     if (excludeOtherRounds) {
-      for (const [rName, ids] of Object.entries(settledMap)) {
+      for (const [rName, keys] of Object.entries(settledMap)) {
         if (rName === payload.round_name) continue;
-        for (const id of ids) {
-          otherRoundTxIds.add(id);
+        for (const k of keys) {
+          otherRoundKeys.push(k);
         }
       }
     }
-    const mergedIgnored = new Set<number>(activeIgnored);
+    const otherRoundTxIds = mapKeysToTxIdSet(bankParsed.txs, otherRoundKeys);
+    const mergedIgnored = new Set<number>(activeIgnoredSet);
     for (const id of otherRoundTxIds) {
       mergedIgnored.add(id);
     }
@@ -818,30 +968,36 @@ export const api = {
       member_overrides: roundOverrides,
     });
 
-    // 이번 차수에서 전액 귀속된 거래 ID 기록 (합산 입금 일부 인정 건은 다른 차수에서도 써야 하므로 제외)
-    const txOrigDepositById = new Map<number, number>(bankParsed.txs.map((t) => [t.tx_id, t.deposit]));
-    const currentSettledIds: number[] = [];
+    // 이번 차수에서 전액 귀속된 거래 고유 키(tx_key) 기록 (합산 입금 일부 인정 건은 유지)
+    const txById = new Map<number, BankTx>(bankParsed.txs.map((t) => [t.tx_id, t]));
+    const currentSettledKeys: string[] = [];
     for (const m of res.matched_tx) {
       const txId = Number(m.tx_id);
-      if (!Number.isFinite(txId)) continue;
-      const origDep = txOrigDepositById.get(txId);
+      const txObj = txById.get(txId);
+      if (!txObj) continue;
       const matchedAmt = Number(m.입금액 ?? 0);
-      if (origDep !== undefined && matchedAmt < origDep) {
-        // 1+2차 일괄납부 등 일부 금액만 인정한 거래는 다른 차수에서도 매칭 가능하도록 유지
+      if (matchedAmt < txObj.deposit) {
         continue;
       }
-      currentSettledIds.push(txId);
+      currentSettledKeys.push(txObj.tx_key);
     }
-    const prevIds = settledMap[payload.round_name] ?? [];
+    const prevKeys = settledMap[payload.round_name] ?? [];
     const changed =
-      prevIds.length !== currentSettledIds.length ||
-      prevIds.some((v, idx) => v !== currentSettledIds[idx]);
+      prevKeys.length !== currentSettledKeys.length ||
+      prevKeys.some((v, idx) => v !== currentSettledKeys[idx]);
     if (changed) {
-      settledMap[payload.round_name] = currentSettledIds;
+      settledMap[payload.round_name] = currentSettledKeys;
       if (!isSample) {
         savePersistedMeta(metaState);
       }
     }
+
+    const removedMembers = Array.from(
+      new Set([
+        ...(metaState.roster_removed ?? []),
+        ...(metaState.roster_removed_by_round?.[payload.round_name] ?? []),
+      ]),
+    );
 
     return {
       summary: res.summary,
@@ -852,6 +1008,8 @@ export const api = {
       unpaid_members: res.unpaid_members,
       roster,
       excluded_other_round_count: otherRoundTxIds.size,
+      roster_locked: Boolean(lockedRoster),
+      removed_members: removedMembers,
     };
   },
 
@@ -924,6 +1082,10 @@ export const api = {
     const startDate = payload.start_date || bankParsed.meta.min_date;
     const endDate = payload.end_date || bankParsed.meta.max_date;
 
+    const mcLinks = mapKeyLinksToTxIds(bankParsed.txs, metaState.mc_manual_links);
+    const mcIgnored = mapKeysToTxIdSet(bankParsed.txs, metaState.mc_ignored_tx_keys);
+    for (const id of metaState.mc_ignored_tx_ids ?? []) mcIgnored.add(id);
+
     const res = reconcilePersonalizedPayments(
       bankParsed.txs,
       parsed.memberTargets,
@@ -932,8 +1094,8 @@ export const api = {
       endDate,
       payload.tolerance,
       undefined,
-      metaState.mc_manual_links,
-      new Set(metaState.mc_ignored_tx_ids),
+      mcLinks,
+      mcIgnored,
       metaState.mc_member_overrides,
     );
 
@@ -991,6 +1153,20 @@ export const api = {
       payload.memo_prefix,
       metaState.expense_cat_overrides,
     );
+    // 연주회비 탭에서 수동 연결(대리입금 등)된 거래를 결산 카테고리에도 자동 반영
+    const linksByRound =
+      metaState.data_mode === 'sample'
+        ? sampleManualLinksByRound
+        : (metaState.manual_links_by_round ?? {});
+    const manualLinkedRoundByTxKey: Record<string, string> = {};
+    for (const [rName, map] of Object.entries(linksByRound)) {
+      for (const txKey of Object.keys(map)) {
+        if (!manualLinkedRoundByTxKey[txKey]) {
+          manualLinkedRoundByTxKey[txKey] = rName;
+        }
+      }
+    }
+
     const inc = buildIncomeSummary(
       bankParsed.txs,
       startDate,
@@ -999,6 +1175,7 @@ export const api = {
       mcAmountsCache.length > 0 ? mcAmountsCache : null,
       payload.dues_rounds ?? null,
       metaState.income_cat_overrides,
+      manualLinkedRoundByTxKey,
     );
 
     const totInc = inc.summary.reduce((s, r) => s + r.합계금액, 0);

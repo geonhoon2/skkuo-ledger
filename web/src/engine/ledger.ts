@@ -126,6 +126,11 @@ export function classifyIncome(
     }
   }
 
+  // 연주회비 기준·할증 금액과 일치하면 대리입금(부모님 명의 등) 포함하여 후원금 추정보다 우선 분류
+  if (duesAmountMap !== null && duesAmountMap.has(amount)) {
+    return duesAmountMap.get(amount)!;
+  }
+
   if (rosterSet && rosterSet.size > 0 && !inRoster) {
     if ((amount >= 50000 && amount % 10000 === 0) || /\d+기/.test(depositor)) {
       return '후원금 (미표기 추정)';
@@ -133,7 +138,7 @@ export function classifyIncome(
   }
 
   if (duesAmountMap !== null) {
-    return duesAmountMap.get(amount) ?? '뒤풀이/기타 입금';
+    return '뒤풀이/기타 입금';
   }
 
   if ([70000, 77000, 50000, 55000, 54800].includes(amount)) {
@@ -151,7 +156,7 @@ export function buildExpenseLedger(
   startDate = '',
   endDate = '',
   memoPrefix = '',
-  categoryOverrides?: Record<number, string> | null,
+  categoryOverrides?: Record<string, string> | null,
 ): { detail: ExpenseDetailRow[]; summary: CategorySummaryRow[] } {
   const startMs = startDate ? dateStrToStartMs(startDate) : 0;
   const endMs = endDate ? dateStrToEndMs(endDate) : Number.MAX_SAFE_INTEGER;
@@ -172,7 +177,10 @@ export function buildExpenseLedger(
   const detail: ExpenseDetailRow[] = filtered.map((tx) => ({
     tx_id: tx.tx_id,
     거래일시: tx.date_str,
-    카테고리: categoryOverrides?.[tx.tx_id] || classifyExpense(tx.depositor, tx.memo, tx.type),
+    카테고리:
+      categoryOverrides?.[tx.tx_key] ||
+      categoryOverrides?.[String(tx.tx_id)] ||
+      classifyExpense(tx.depositor, tx.memo, tx.type),
     기재내용: tx.depositor,
     메모: tx.memo,
     적요: tx.type,
@@ -207,7 +215,8 @@ export function buildIncomeSummary(
   roster?: string[] | null,
   musicCampAmounts?: number[] | null,
   duesRounds?: DuesRoundRule[] | null,
-  categoryOverrides?: Record<number, string> | null,
+  categoryOverrides?: Record<string, string> | null,
+  manualLinkedRoundByTxKey?: Record<string, string> | null,
 ): { detail: IncomeDetailRow[]; summary: CategorySummaryRow[] } {
   const startMs = startDate ? dateStrToStartMs(startDate) : 0;
   const endMs = endDate ? dateStrToEndMs(endDate) : Number.MAX_SAFE_INTEGER;
@@ -231,7 +240,9 @@ export function buildIncomeSummary(
     tx_id: tx.tx_id,
     거래일시: tx.date_str,
     카테고리:
-      categoryOverrides?.[tx.tx_id] ||
+      categoryOverrides?.[tx.tx_key] ||
+      categoryOverrides?.[String(tx.tx_id)] ||
+      manualLinkedRoundByTxKey?.[tx.tx_key] ||
       classifyIncome(tx.depositor, tx.memo, tx.deposit, rosterSet, mcSet, duesMap),
     기재내용: tx.depositor,
     메모: tx.memo,

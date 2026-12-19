@@ -32,14 +32,19 @@ export interface MusicCampMeta {
 export interface WorkState {
   manual_links: Record<string, { member: string; amount: number | null }>;
   ignored_tx_ids: number[];
+  manual_links_by_round?: Record<string, Record<string, { member: string; amount: number | null }>>;
+  ignored_tx_by_round?: Record<string, string[]>;
   mc_manual_links: Record<string, { member: string; amount: number | null }>;
   mc_ignored_tx_ids: number[];
+  mc_ignored_tx_keys?: string[];
   dues_member_overrides?: Record<string, 'paid' | 'unpaid'>;
   mc_member_overrides?: Record<string, 'paid' | 'unpaid'>;
   expense_cat_overrides?: Record<string, string>;
   income_cat_overrides?: Record<string, string>;
   roster_added_by_round?: Record<string, string[]>;
   roster_removed_by_round?: Record<string, string[]>;
+  roster_snapshot_by_round?: Record<string, string[]>;
+  settled_tx_by_round?: Record<string, string[]>;
 }
 
 export interface AppStatePayload {
@@ -105,6 +110,8 @@ export interface DuesReconcileResponse {
   unpaid_members: string[];
   roster: string[];
   excluded_other_round_count?: number;
+  roster_locked?: boolean;
+  removed_members?: string[];
 }
 
 export interface McReconcileResponse {

@@ -245,11 +245,21 @@ function LedgerWorkspace({
     );
   }
 
+  const roundManualLinksCount = Object.values(appState.work_state.manual_links_by_round ?? {}).reduce(
+    (sum, m) => sum + Object.keys(m).length,
+    0,
+  );
+  const roundIgnoredCount = Object.values(appState.work_state.ignored_tx_by_round ?? {}).reduce(
+    (sum, arr) => sum + arr.length,
+    0,
+  );
   const manualTotal =
     Object.keys(appState.work_state.manual_links).length +
     appState.work_state.ignored_tx_ids.length +
+    roundManualLinksCount +
+    roundIgnoredCount +
     Object.keys(appState.work_state.mc_manual_links).length +
-    appState.work_state.mc_ignored_tx_ids.length +
+    (appState.work_state.mc_ignored_tx_keys?.length ?? appState.work_state.mc_ignored_tx_ids.length) +
     Object.keys(appState.work_state.dues_member_overrides ?? {}).length +
     Object.keys(appState.work_state.mc_member_overrides ?? {}).length +
     Object.keys(appState.work_state.expense_cat_overrides ?? {}).length +

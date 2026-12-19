@@ -16,19 +16,25 @@ export interface PersistedMetaState {
   roster_text_raw: string;
   mc_sheet: string | null;
   mc_amount_col: string | null;
+  // 레거시 전역 필드 (하위 호환용)
   manual_links: Record<number, ManualLinkEntry>;
   ignored_tx_ids: number[];
-  mc_manual_links: Record<number, ManualLinkEntry>;
+  // 거래 고유 지문(tx_key) 기반 영구 보존 + 차수별 완전 분리
+  manual_links_by_round: Record<string, Record<string, ManualLinkEntry>>;
+  ignored_tx_by_round: Record<string, string[]>;
+  mc_manual_links: Record<string, ManualLinkEntry>;
+  mc_ignored_tx_keys: string[];
   mc_ignored_tx_ids: number[];
   dues_member_overrides: Record<string, 'paid' | 'unpaid'>;
   mc_member_overrides: Record<string, 'paid' | 'unpaid'>;
-  expense_cat_overrides: Record<number, string>;
-  income_cat_overrides: Record<number, string>;
+  expense_cat_overrides: Record<string, string>;
+  income_cat_overrides: Record<string, string>;
   roster_added: string[];
   roster_removed: string[];
   roster_added_by_round: Record<string, string[]>;
   roster_removed_by_round: Record<string, string[]>;
-  settled_tx_by_round: Record<string, number[]>;
+  roster_snapshot_by_round: Record<string, string[]>;
+  settled_tx_by_round: Record<string, string[]>;
 }
 
 const DB_NAME = 'skkuo_ledger_local_db';
@@ -46,7 +52,10 @@ export function defaultPersistedMeta(): PersistedMetaState {
     mc_amount_col: null,
     manual_links: {},
     ignored_tx_ids: [],
+    manual_links_by_round: {},
+    ignored_tx_by_round: {},
     mc_manual_links: {},
+    mc_ignored_tx_keys: [],
     mc_ignored_tx_ids: [],
     dues_member_overrides: {},
     mc_member_overrides: {},
@@ -56,6 +65,7 @@ export function defaultPersistedMeta(): PersistedMetaState {
     roster_removed: [],
     roster_added_by_round: {},
     roster_removed_by_round: {},
+    roster_snapshot_by_round: {},
     settled_tx_by_round: {},
   };
 }
