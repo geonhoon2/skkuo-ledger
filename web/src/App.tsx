@@ -341,79 +341,85 @@ function LedgerWorkspace({
         isSideNavCollapsed ? (
           <VStack gap={1} align="center" paddingBlock={2}>
             <IconButton
-              label="초기화"
-              tooltip="수동 완납 반영·회비 제외 기록만 초기화합니다."
-              icon={<RotateCcw size={15} />}
+              label="데이터 관리 열기"
+              tooltip="사이드바를 열어 초기화·데이터 관리 메뉴를 봅니다."
+              icon={<Lock size={15} />}
               variant="ghost"
               size="sm"
-              isDisabled={manualTotal === 0}
-              onClick={handleResetWork}
+              onClick={() => setIsSideNavCollapsed(false)}
             />
           </VStack>
         ) : (
           <VStack gap={2} padding={2}>
-            <Button
-              label="수동 기록 초기화"
-              variant="secondary"
-              size="sm"
-              width="100%"
-              icon={<RotateCcw size={13} />}
-              isDisabled={manualTotal === 0}
-              onClick={handleResetWork}
-              tooltip="수동 완납 반영·회비 제외 기록만 초기화합니다. (업로드 파일과 구글 시트 연결은 유지)"
-            />
             <Collapsible
               defaultIsOpen={false}
               trigger={
-                <HStack gap={1} align="center">
-                  <Trash2 size={12} />
+                <HStack gap={1.5} align="center">
+                  <RotateCcw size={12} />
                   <Text type="supporting" color="secondary" size="xsm">
-                    공용 PC 데이터 삭제
+                    새 연주회 초기화 · 데이터 관리
                   </Text>
                 </HStack>
               }
             >
-              <VStack gap={1.5} paddingBlockStart={1.5}>
-                <Text type="supporting" color="secondary" size="xsm">
-                  업로드 파일·작업 기록·구글 시트 연결을 이 PC에서 완전히 지웁니다.
-                </Text>
-                <button
-                  type="button"
-                  onPointerDown={startWipeHold}
-                  onPointerUp={cancelWipeHold}
-                  onPointerLeave={cancelWipeHold}
-                  onPointerCancel={cancelWipeHold}
-                  style={{
-                    position: 'relative',
-                    overflow: 'hidden',
-                    width: '100%',
-                    height: 32,
-                    borderRadius: 8,
-                    border: '1px solid var(--color-border)',
-                    background: 'var(--color-background-surface)',
-                    color: wipeProgress > 0 ? '#b91c1c' : 'var(--color-text-secondary)',
-                    fontSize: '0.78rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    userSelect: 'none',
-                    WebkitUserSelect: 'none',
-                    touchAction: 'none',
-                  }}
-                >
-                  <span
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      width: `${wipeProgress}%`,
-                      background: 'rgba(220, 38, 38, 0.18)',
-                      transition: wipeProgress === 0 ? 'width 120ms ease-out' : 'none',
-                      pointerEvents: 'none',
-                    }}
+              <VStack gap={2} paddingBlockStart={2}>
+                <VStack gap={1}>
+                  <Text type="supporting" color="secondary" size="xsm">
+                    연주회가 끝나고 새 연주회를 시작할 때 한 번 눌러주세요. (구글 시트 연결은 유지)
+                  </Text>
+                  <Button
+                    label="새 연주회 시작 · 수동 기록 초기화"
+                    variant="secondary"
+                    size="sm"
+                    width="100%"
+                    icon={<RotateCcw size={13} />}
+                    isDisabled={manualTotal === 0}
+                    onClick={handleResetWork}
                   />
-                  <span style={{ position: 'relative', zIndex: 1 }}>
-                    {wipeProgress > 0 ? `계속 누르세요... (${wipeProgress}%)` : '2초 길게 눌러 전체 삭제'}
-                  </span>
-                </button>
+                </VStack>
+                <Divider />
+                <VStack gap={1}>
+                  <Text type="supporting" color="secondary" size="xsm">
+                    공용 PC 사용 후 파일·기록·구글 시트 연결을 완전히 지웁니다.
+                  </Text>
+                  <button
+                    type="button"
+                    onPointerDown={startWipeHold}
+                    onPointerUp={cancelWipeHold}
+                    onPointerLeave={cancelWipeHold}
+                    onPointerCancel={cancelWipeHold}
+                    style={{
+                      position: 'relative',
+                      overflow: 'hidden',
+                      width: '100%',
+                      height: 32,
+                      borderRadius: 8,
+                      border: '1px solid var(--color-border)',
+                      background: 'var(--color-background-surface)',
+                      color: wipeProgress > 0 ? '#b91c1c' : 'var(--color-text-secondary)',
+                      fontSize: '0.78rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      userSelect: 'none',
+                      WebkitUserSelect: 'none',
+                      touchAction: 'none',
+                    }}
+                  >
+                    <span
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        width: `${wipeProgress}%`,
+                        background: 'rgba(220, 38, 38, 0.18)',
+                        transition: wipeProgress === 0 ? 'width 120ms ease-out' : 'none',
+                        pointerEvents: 'none',
+                      }}
+                    />
+                    <span style={{ position: 'relative', zIndex: 1 }}>
+                      {wipeProgress > 0 ? `계속 누르세요... (${wipeProgress}%)` : '2초 길게 눌러 전체 삭제'}
+                    </span>
+                  </button>
+                </VStack>
               </VStack>
             </Collapsible>
             <HStack gap={1.5} align="center" justify="center">
