@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { toast } from 'sonner';
 
@@ -125,6 +125,7 @@ export function DuesPage({
   const [tableSearch, setTableSearch] = useState('');
   const [newMemberInput, setNewMemberInput] = useState('');
   const [showRemovedPanel, setShowRemovedPanel] = useState(false);
+  const manuallyUnlockedRoundsRef = useRef<Set<string>>(new Set());
   const [tablePage, setTablePage] = useState(1);
   const tablePageSize = 25;
 
@@ -291,6 +292,27 @@ export function DuesPage({
     minD,
     maxD,
   ]);
+
+  // 전원 완납(미납 0명) 달성 시 해당 차수 명단 자동 고정 (새 명단 업로드 시 이전 차수 보호)
+  useEffect(() => {
+    if (appState.data_mode !== 'real' || !result) return;
+    const { total_members, unpaid_count } = result.summary;
+    if (unpaid_count > 0) {
+      manuallyUnlockedRoundsRef.current.delete(roundName);
+      return;
+    }
+    if (
+      total_members > 0 &&
+      unpaid_count === 0 &&
+      !result.roster_locked &&
+      !manuallyUnlockedRoundsRef.current.has(roundName)
+    ) {
+      void api.lockRoundRoster(roundName, result.roster).then((next) => {
+        onStateChange(next);
+        toast.success(`[${roundName}] 전원 완납으로 명단이 자동 고정되었습니다. (새 명단을 올려도 유지)`);
+      });
+    }
+  }, [appState.data_mode, result, roundName]);
 
   // Build reminder message
   const effectiveSurchargeNote =
@@ -974,10 +996,12 @@ export function DuesPage({
                     }
                     onClick={async () => {
                       if (result.roster_locked) {
+                        manuallyUnlockedRoundsRef.current.add(roundName);
                         const next = await api.unlockRoundRoster(roundName);
                         onStateChange(next);
                         toast.info(`[${roundName}] 명단 고정을 해제했습니다. (최신 명단 반영)`);
                       } else {
+                        manuallyUnlockedRoundsRef.current.delete(roundName);
                         const next = await api.lockRoundRoster(roundName, result.roster);
                         onStateChange(next);
                         toast.success(`[${roundName}] 명단(${result.roster.length}명)을 고정했습니다. 새 명단을 올려도 유지됩니다.`);
