@@ -757,6 +757,47 @@ export const api = {
     return buildStatePayload();
   },
 
+  undoByTxKey: async (
+    scope: 'dues' | 'mc',
+    txKey: string,
+    roundName?: string,
+  ): Promise<AppStatePayload> => {
+    await ensureInitialized();
+    if (metaState.data_mode === 'sample' && scope === 'dues') {
+      if (roundName) {
+        if (sampleManualLinksByRound[roundName]) delete sampleManualLinksByRound[roundName][txKey];
+        sampleIgnoredByRound[roundName] = (sampleIgnoredByRound[roundName] ?? []).filter((k) => k !== txKey);
+      }
+      return buildStatePayload();
+    }
+    if (scope === 'dues' && roundName) {
+      if (metaState.manual_links_by_round?.[roundName]) {
+        delete metaState.manual_links_by_round[roundName][txKey];
+      }
+      if (metaState.ignored_tx_by_round?.[roundName]) {
+        metaState.ignored_tx_by_round[roundName] = metaState.ignored_tx_by_round[roundName].filter(
+          (k) => k !== txKey,
+        );
+      }
+    } else if (scope === 'mc') {
+      delete metaState.mc_manual_links[txKey];
+      metaState.mc_ignored_tx_keys = (metaState.mc_ignored_tx_keys ?? []).filter((k) => k !== txKey);
+    }
+    savePersistedMeta(metaState);
+    return buildStatePayload();
+  },
+
+  clearCategoryOverrideByKey: async (
+    kind: 'expense' | 'income',
+    txKey: string,
+  ): Promise<AppStatePayload> => {
+    await ensureInitialized();
+    const target = kind === 'expense' ? metaState.expense_cat_overrides : metaState.income_cat_overrides;
+    delete target[txKey];
+    savePersistedMeta(metaState);
+    return buildStatePayload();
+  },
+
   resetWork: async (): Promise<AppStatePayload> => {
     await ensureInitialized();
     sampleManualLinksByRound = {};

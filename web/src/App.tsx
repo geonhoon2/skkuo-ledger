@@ -27,6 +27,7 @@ import {
   Database,
   ExternalLink,
   FileSpreadsheet,
+  History,
   Lock,
   Moon,
   RotateCcw,
@@ -40,6 +41,7 @@ import {
 import { api } from './api';
 import { useIsNarrow } from './hooks';
 import { CommandPalette } from './components/CommandPalette';
+import { ManualHistoryModal } from './components/ManualHistoryModal';
 import { OnboardingView } from './components/OnboardingView';
 import { SheetsSyncPanel } from './components/SheetsSyncPanel';
 import {
@@ -102,6 +104,7 @@ function LedgerWorkspace({
   const [uploadingRoster, setUploadingRoster] = useState(false);
   const [sheetsConfig, setSheetsConfig] = useState<SheetsConfig>(loadSheetsConfig);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [manualModalOpen, setManualModalOpen] = useState(false);
   const [searchSeed, setSearchSeed] = useState('');
   const [isSideNavCollapsed, setIsSideNavCollapsed] = useState(false);
   const [wipeProgress, setWipeProgress] = useState(0);
@@ -291,11 +294,16 @@ function LedgerWorkspace({
     (sum, arr) => sum + arr.length,
     0,
   );
+  const roundRosterEditCount =
+    Object.values(appState.work_state.roster_added_by_round ?? {}).reduce((s, a) => s + a.length, 0) +
+    Object.values(appState.work_state.roster_removed_by_round ?? {}).reduce((s, a) => s + a.length, 0) +
+    Object.keys(appState.work_state.roster_snapshot_by_round ?? {}).length;
   const manualTotal =
     Object.keys(appState.work_state.manual_links).length +
     appState.work_state.ignored_tx_ids.length +
     roundManualLinksCount +
     roundIgnoredCount +
+    roundRosterEditCount +
     Object.keys(appState.work_state.mc_manual_links).length +
     (appState.work_state.mc_ignored_tx_keys?.length ?? appState.work_state.mc_ignored_tx_ids.length) +
     Object.keys(appState.work_state.dues_member_overrides ?? {}).length +
@@ -738,7 +746,14 @@ function LedgerWorkspace({
       endContent={
         <HStack gap={1.5} align="center">
           {manualTotal > 0 && (
-            <Badge label={`수동 ${manualTotal}`} variant="info" />
+            <Button
+              label={`수동 ${manualTotal}`}
+              variant="secondary"
+              size="sm"
+              icon={<History size={13} />}
+              onClick={() => setManualModalOpen(true)}
+              tooltip="수동으로 변경한 내역을 한눈에 모아보고 개별 되돌리기"
+            />
           )}
           <Button
             label={isCompactNav ? '검색' : 'Ctrl+K'}
@@ -893,6 +908,14 @@ function LedgerWorkspace({
           )}
         </VStack>
       </AppShell>
+
+      <ManualHistoryModal
+        open={manualModalOpen}
+        colorMode={colorMode}
+        appState={appState}
+        onClose={() => setManualModalOpen(false)}
+        onStateChange={setAppState}
+      />
     </>
   );
 }
