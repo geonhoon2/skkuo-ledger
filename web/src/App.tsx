@@ -24,6 +24,7 @@ import {
   ClipboardCheck,
   Command as CommandIcon,
   Database,
+  ExternalLink,
   FileSpreadsheet,
   Lock,
   Moon,
@@ -389,18 +390,28 @@ function LedgerWorkspace({
                 <VStack gap={1}>
                   <HStack justify="between" align="center">
                     <Text type="label" color="secondary" weight="semibold">우리은행 거래내역</Text>
-                    {appState.bank.loaded && (
+                    <HStack gap={0.5} align="center">
                       <IconButton
-                        label="거래내역 지우기"
-                        icon={<Trash2 size={13} />}
+                        label="우리은행 기업뱅킹 열기"
+                        tooltip="우리은행 기업뱅킹 열기 (새 탭)"
+                        icon={<ExternalLink size={13} />}
                         variant="ghost"
                         size="sm"
-                        onClick={async () => {
-                          setAppState(await api.deleteBank());
-                          toast.info('거래내역 파일을 제거했습니다.');
-                        }}
+                        onClick={() => window.open('https://sbiz.wooribank.com', '_blank', 'noopener,noreferrer')}
                       />
-                    )}
+                      {appState.bank.loaded && (
+                        <IconButton
+                          label="거래내역 지우기"
+                          icon={<Trash2 size={13} />}
+                          variant="ghost"
+                          size="sm"
+                          onClick={async () => {
+                            setAppState(await api.deleteBank());
+                            toast.info('거래내역 파일을 제거했습니다.');
+                          }}
+                        />
+                      )}
+                    </HStack>
                   </HStack>
 
                   {appState.bank.loaded && (

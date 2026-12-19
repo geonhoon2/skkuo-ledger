@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   BarChart3,
   ClipboardCheck,
+  ExternalLink,
   FileSpreadsheet,
   Moon,
   RotateCcw,
@@ -310,6 +311,20 @@ export function CommandPalette({
                 )}
 
                 <Command.Group heading="빠른 작업">
+                  <Command.Item
+                    value="우리은행 기업뱅킹 사이트 바로가기 woori sbiz"
+                    onSelect={() =>
+                      runAndClose(() =>
+                        window.open('https://sbiz.wooribank.com', '_blank', 'noopener,noreferrer'),
+                      )
+                    }
+                    style={ITEM_STYLE}
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <ExternalLink size={15} /> 우리은행 기업뱅킹 열기
+                    </span>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)' }}>sbiz.wooribank.com</span>
+                  </Command.Item>
                   <Command.Item
                     value="우리은행 거래내역 업로드 파일 올리기"
                     onSelect={() => runAndClose(onTriggerBankUpload)}

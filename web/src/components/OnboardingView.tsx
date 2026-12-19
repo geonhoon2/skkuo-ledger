@@ -7,8 +7,10 @@ import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
-import { ShieldCheck, Sparkles, Upload } from 'lucide-react';
+import { ExternalLink, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import skkuoEmblem from '../assets/skkuo_emblem.png';
+
+const WOORI_BIZ_URL = 'https://sbiz.wooribank.com';
 
 interface OnboardingViewProps {
   sampleAvailable: boolean;
@@ -163,6 +165,12 @@ export function OnboardingView({
                   onClick={onUseSample}
                 />
               )}
+              <Button
+                label="우리은행 기업뱅킹 열기"
+                variant="ghost"
+                icon={<ExternalLink size={15} />}
+                onClick={() => window.open(WOORI_BIZ_URL, '_blank', 'noopener,noreferrer')}
+              />
             </HStack>
           </VStack>
         </Card>
