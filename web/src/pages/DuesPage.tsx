@@ -109,6 +109,7 @@ export function DuesPage({
   );
   const [kwText, setKwText] = useState(appState.default_exclude_keywords.join(', '));
   const [autoHideExt, setAutoHideExt] = useState(true);
+  const [excludeOtherRounds, setExcludeOtherRounds] = useState(true);
 
   const [result, setResult] = useState<DuesReconcileResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -213,6 +214,7 @@ export function DuesPage({
         end_date: endDate || maxD,
         exclude_keywords: excludeKeywords,
         auto_hide_non_roster_excluded: autoHideExt,
+        exclude_other_rounds: excludeOtherRounds,
       })
       .then((res) => {
         if (!cancelled) {
@@ -247,6 +249,7 @@ export function DuesPage({
     endDate,
     excludeKeywords,
     autoHideExt,
+    excludeOtherRounds,
     minD,
     maxD,
   ]);
@@ -559,6 +562,7 @@ export function DuesPage({
         end_date: endDate || maxD,
         exclude_keywords: excludeKeywords,
         auto_hide_non_roster_excluded: autoHideExt,
+        exclude_other_rounds: excludeOtherRounds,
       });
       toast.success(`${roundName}_정산결과.xlsx 저장을 시작했습니다.`);
     } catch (err) {
@@ -683,6 +687,13 @@ export function DuesPage({
                 <Text type="label" weight="semibold" hasTabularNumbers>
                   {roundName} · 기준 {fmtKRW(targetAmount)} · {startDate.slice(5)} ~ {endDate.slice(5)}
                 </Text>
+                {(result?.excluded_other_round_count ?? 0) > 0 && (
+                  <Token
+                    label={`타 차수 처리 ${result!.excluded_other_round_count}건 제외`}
+                    color="teal"
+                    size="sm"
+                  />
+                )}
                 <Text type="supporting" color="secondary">
                   (금액·기간·필터 상세 설정)
                 </Text>
@@ -789,6 +800,12 @@ export function DuesPage({
                   label="명단에 없고 제외 키워드('후원', '뮤캠' 등)가 포함된 외부 거래는 검토함에서 숨김"
                   value={autoHideExt}
                   onChange={(checked) => setAutoHideExt(checked)}
+                  size="sm"
+                />
+                <Switch
+                  label="다른 차수에서 이미 완납 처리된 입금 내역은 자동 제외 (1+2차 합산 등 일부 인정 건은 유지)"
+                  value={excludeOtherRounds}
+                  onChange={(checked) => setExcludeOtherRounds(checked)}
                   size="sm"
                 />
               </VStack>

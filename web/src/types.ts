@@ -104,6 +104,7 @@ export interface DuesReconcileResponse {
   review_tx: ReviewTxRow[];
   unpaid_members: string[];
   roster: string[];
+  excluded_other_round_count?: number;
 }
 
 export interface McReconcileResponse {

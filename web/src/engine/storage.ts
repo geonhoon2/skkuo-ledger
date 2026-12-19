@@ -28,6 +28,7 @@ export interface PersistedMetaState {
   roster_removed: string[];
   roster_added_by_round: Record<string, string[]>;
   roster_removed_by_round: Record<string, string[]>;
+  settled_tx_by_round: Record<string, number[]>;
 }
 
 const DB_NAME = 'skkuo_ledger_local_db';
@@ -55,6 +56,7 @@ export function defaultPersistedMeta(): PersistedMetaState {
     roster_removed: [],
     roster_added_by_round: {},
     roster_removed_by_round: {},
+    settled_tx_by_round: {},
   };
 }
 

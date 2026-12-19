@@ -62,6 +62,7 @@ let realBankParsed: ParsedBankResult | null = null;
 let sampleManualLinks: Record<number, ManualLinkEntry> = {};
 let sampleIgnoredTxIds: number[] = [];
 let sampleDuesOverrides: Record<string, 'paid' | 'unpaid'> = {};
+let sampleSettledByRound: Record<string, number[]> = {};
 
 let realRosterSlot: CachedSlotBytes | null = null;
 let realMcSlot: CachedSlotBytes | null = null;
@@ -438,6 +439,7 @@ export const api = {
       metaState.mc_ignored_tx_ids = [];
       metaState.expense_cat_overrides = {};
       metaState.income_cat_overrides = {};
+      metaState.settled_tx_by_round = {};
     }
     realBankSlot = { filename: file.name, bytes };
     realBankParsed = parsed;
@@ -638,6 +640,7 @@ export const api = {
     sampleManualLinks = {};
     sampleIgnoredTxIds = [];
     sampleDuesOverrides = {};
+    sampleSettledByRound = {};
     metaState.manual_links = {};
     metaState.ignored_tx_ids = [];
     metaState.mc_manual_links = {};
@@ -648,6 +651,7 @@ export const api = {
     metaState.income_cat_overrides = {};
     metaState.roster_added_by_round = {};
     metaState.roster_removed_by_round = {};
+    metaState.settled_tx_by_round = {};
     savePersistedMeta(metaState);
     return buildStatePayload();
   },
@@ -755,6 +759,7 @@ export const api = {
     end_date: string;
     exclude_keywords: string[];
     auto_hide_non_roster_excluded: boolean;
+    exclude_other_rounds?: boolean;
   }): Promise<DuesReconcileResponse> => {
     await ensureInitialized();
     const { parsed: bankParsed } = getActiveBank();
@@ -766,9 +771,9 @@ export const api = {
     const startDate = payload.start_date || bankParsed.meta.min_date;
     const endDate = payload.end_date || bankParsed.meta.max_date;
 
+    const isSample = metaState.data_mode === 'sample';
     const roundPrefix = `${payload.round_name}::`;
-    const activeDuesOverrides =
-      metaState.data_mode === 'sample' ? sampleDuesOverrides : metaState.dues_member_overrides;
+    const activeDuesOverrides = isSample ? sampleDuesOverrides : metaState.dues_member_overrides;
     const roundOverrides: Record<string, 'paid' | 'unpaid'> = {};
     for (const [k, v] of Object.entries(activeDuesOverrides)) {
       if (k.startsWith(roundPrefix)) {
@@ -776,10 +781,27 @@ export const api = {
       }
     }
 
-    const activeLinks =
-      metaState.data_mode === 'sample' ? sampleManualLinks : metaState.manual_links;
-    const activeIgnored =
-      metaState.data_mode === 'sample' ? sampleIgnoredTxIds : metaState.ignored_tx_ids;
+    const activeLinks = isSample ? sampleManualLinks : metaState.manual_links;
+    const activeIgnored = isSample ? sampleIgnoredTxIds : metaState.ignored_tx_ids;
+    const settledMap = isSample
+      ? sampleSettledByRound
+      : (metaState.settled_tx_by_round ?? (metaState.settled_tx_by_round = {}));
+
+    // 다른 차수에서 이미 전액 완납 매칭된 거래 ID 수집
+    const excludeOtherRounds = payload.exclude_other_rounds ?? true;
+    const otherRoundTxIds = new Set<number>();
+    if (excludeOtherRounds) {
+      for (const [rName, ids] of Object.entries(settledMap)) {
+        if (rName === payload.round_name) continue;
+        for (const id of ids) {
+          otherRoundTxIds.add(id);
+        }
+      }
+    }
+    const mergedIgnored = new Set<number>(activeIgnored);
+    for (const id of otherRoundTxIds) {
+      mergedIgnored.add(id);
+    }
 
     const clusters = detectDepositClusters(bankParsed.txs, payload.target_amount, payload.surcharge_amount);
     const res = reconcilePayments(bankParsed.txs, roster, {
@@ -792,9 +814,34 @@ export const api = {
       exclude_keywords: payload.exclude_keywords,
       auto_hide_non_roster_excluded: payload.auto_hide_non_roster_excluded,
       manual_links: activeLinks,
-      ignored_tx_ids: new Set(activeIgnored),
+      ignored_tx_ids: mergedIgnored,
       member_overrides: roundOverrides,
     });
+
+    // 이번 차수에서 전액 귀속된 거래 ID 기록 (합산 입금 일부 인정 건은 다른 차수에서도 써야 하므로 제외)
+    const txOrigDepositById = new Map<number, number>(bankParsed.txs.map((t) => [t.tx_id, t.deposit]));
+    const currentSettledIds: number[] = [];
+    for (const m of res.matched_tx) {
+      const txId = Number(m.tx_id);
+      if (!Number.isFinite(txId)) continue;
+      const origDep = txOrigDepositById.get(txId);
+      const matchedAmt = Number(m.입금액 ?? 0);
+      if (origDep !== undefined && matchedAmt < origDep) {
+        // 1+2차 일괄납부 등 일부 금액만 인정한 거래는 다른 차수에서도 매칭 가능하도록 유지
+        continue;
+      }
+      currentSettledIds.push(txId);
+    }
+    const prevIds = settledMap[payload.round_name] ?? [];
+    const changed =
+      prevIds.length !== currentSettledIds.length ||
+      prevIds.some((v, idx) => v !== currentSettledIds[idx]);
+    if (changed) {
+      settledMap[payload.round_name] = currentSettledIds;
+      if (!isSample) {
+        savePersistedMeta(metaState);
+      }
+    }
 
     return {
       summary: res.summary,
@@ -804,6 +851,7 @@ export const api = {
       review_tx: res.review_tx,
       unpaid_members: res.unpaid_members,
       roster,
+      excluded_other_round_count: otherRoundTxIds.size,
     };
   },
 
@@ -836,6 +884,7 @@ export const api = {
     end_date: string;
     exclude_keywords: string[];
     auto_hide_non_roster_excluded: boolean;
+    exclude_other_rounds?: boolean;
   }): Promise<void> => {
     const res = await api.reconcileDues(payload);
     const bytes = exportReconciliationExcel(
