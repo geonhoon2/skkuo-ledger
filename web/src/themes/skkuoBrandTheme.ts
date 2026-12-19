@@ -15,7 +15,7 @@ export const skkuoBrandTheme = defineTheme({
   extends: matchaTheme,
 
   typography: {
-    scale: { base: 14, ratio: 1.2 },
+    scale: { base: 14, ratio: 1.25 },
     body: {
       family: 'Pretendard',
       fallbacks:
@@ -45,21 +45,21 @@ export const skkuoBrandTheme = defineTheme({
     '--color-success-muted': ['#00A79D1F', '#1FC7BC26'],
     '--color-text-success': ['#006E67', '#38DBD0'],
 
-    // Paper Surface (#FFFFFF / #F6F9F8) & deep teal-charcoal dark canvas
-    '--color-background-body': ['#F6F9F8', '#0C1313'],
-    '--color-background-surface': ['#FFFFFF', '#121B1B'],
-    '--color-background-card': ['#FFFFFF', '#162121'],
-    '--color-background-muted': ['#EEF4F3', '#101818'],
-    '--color-background-popover': ['#FFFFFF', '#1B2727'],
+    // Paper Surface (#EEF3F2 canvas vs crisp #FFFFFF cards) & deep teal-charcoal dark canvas
+    '--color-background-body': ['#EEF3F2', '#0A1010'],
+    '--color-background-surface': ['#FFFFFF', '#111B1B'],
+    '--color-background-card': ['#FFFFFF', '#152222'],
+    '--color-background-muted': ['#E6EFED', '#0F1818'],
+    '--color-background-popover': ['#FFFFFF', '#1A2828'],
 
     // Crisp teal-tinted neutral borders
-    '--color-border': ['#DAE6E4', '#243433'],
-    '--color-border-emphasized': ['#BBD0CD', '#344B49'],
-    '--color-border-control': ['#A8C2BE', '#425E5B'],
+    '--color-border': ['#D3E1DE', '#233534'],
+    '--color-border-emphasized': ['#AEC7C3', '#344E4C'],
+    '--color-border-control': ['#9AB8B3', '#42615E'],
 
-    // SKKUO Official Ink Charcoal (#231F20)
-    '--color-text-primary': ['#231F20', '#EDF5F4'],
-    '--color-text-secondary': ['#525E5C', '#9AB0AD'],
+    // SKKUO Official Ink Charcoal (#191D1C) with clear secondary step
+    '--color-text-primary': ['#181D1C', '#F0F7F6'],
+    '--color-text-secondary': ['#5A6A68', '#8FA8A5'],
 
     // Architectural radius (refined editorial ledger feel)
     '--radius-inner': '6px',
@@ -98,7 +98,10 @@ export const skkuoBrandTheme = defineTheme({
     },
     'side-nav-item': {
       selected: {
-        boxShadow: 'inset 3px 0 0 #00A79D',
+        backgroundColor: 'var(--color-accent-muted)',
+        color: 'var(--color-text-accent)',
+        fontWeight: '600',
+        boxShadow: 'inset 3px 0 0 var(--color-accent)',
       },
     },
     button: {

@@ -6,7 +6,6 @@ import { Grid } from '@astryxdesign/core/Grid';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Text } from '@astryxdesign/core/Text';
-import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import { ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import skkuoEmblem from '../assets/skkuo_emblem.png';
@@ -20,17 +19,17 @@ interface OnboardingViewProps {
 
 const STEPS = [
   {
-    token: 'STEP 1',
+    token: '01',
     title: '거래내역 불러오기',
     desc: '우리WON기업에서 내려받은 거래내역 엑셀(.xlsx/.xls/.csv)을 올리면 비표준 스타일 XML 오류까지 자동 보정해 파싱합니다.',
   },
   {
-    token: 'STEP 2',
+    token: '02',
     title: '회비·뮤직캠프 정산 대조',
     desc: '연주회비 차수별 정산과 뮤직캠프 개인별 차등 정산을 지원하며, 입금 집중 기간과 분할·할증 입금을 자동 탐지합니다.',
   },
   {
-    token: 'STEP 3',
+    token: '03',
     title: '예외 확인 후 엑셀 저장',
     desc: '합산 입금이나 메모 충돌만 우선순위 검토함으로 분리해 확인하고, SUM·COUNTIF 수식이 살아있는 결산 엑셀을 내려받습니다.',
   },
@@ -138,7 +137,10 @@ export function OnboardingView({
             </VStack>
 
             <VStack gap={1.5} align="center" maxWidth={580} style={{ textAlign: 'center' }}>
-              <Heading level={3}>
+              <Heading
+                level={2}
+                style={{ fontSize: '1.5rem', fontWeight: 800, letterSpacing: '-0.025em', lineHeight: 1.25 }}
+              >
                 {dragging ? '여기에 놓으면 바로 불러옵니다' : '거래내역 엑셀을 올려 정산을 시작하세요'}
               </Heading>
               <Text type="supporting" color="secondary">
@@ -175,9 +177,21 @@ export function OnboardingView({
             transition={{ duration: 0.22, delay: 0.05 + i * 0.05, ease: 'easeOut' }}
           >
             <VStack gap={1.5} paddingInline={2}>
-              <Token label={step.token} color="teal" size="sm" />
-              <Heading level={4}>{step.title}</Heading>
-              <Text type="supporting" color="secondary">
+              <Text
+                weight="bold"
+                hasTabularNumbers
+                style={{
+                  fontSize: '1.5rem',
+                  fontWeight: 800,
+                  lineHeight: 1,
+                  letterSpacing: '-0.03em',
+                  color: 'var(--color-accent)',
+                }}
+              >
+                {step.token}
+              </Text>
+              <Heading level={3} style={{ letterSpacing: '-0.015em' }}>{step.title}</Heading>
+              <Text type="supporting" color="secondary" style={{ lineHeight: 1.55 }}>
                 {step.desc}
               </Text>
             </VStack>

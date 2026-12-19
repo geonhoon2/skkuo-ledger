@@ -57,8 +57,13 @@ function CategoryBreakdownCard({ title, rows, totalAmount, barVariant }: Categor
     <Card padding={4} elevation="low">
       <VStack gap={3}>
         <HStack justify="between" align="center">
-          <Heading level={4}>{title}</Heading>
-          <Text weight="bold" color={barVariant === 'neutral' ? 'primary' : 'accent'} hasTabularNumbers>
+          <Heading level={3} style={{ letterSpacing: '-0.018em' }}>{title}</Heading>
+          <Text
+            weight="bold"
+            color={barVariant === 'neutral' ? 'primary' : 'accent'}
+            hasTabularNumbers
+            style={{ fontSize: '1.15rem', fontWeight: 800, letterSpacing: '-0.02em' }}
+          >
             <NumberFlow value={totalAmount} locales="ko-KR" suffix="원" />
           </Text>
         </HStack>
@@ -459,12 +464,12 @@ export function LedgerPage({
   const t = data?.totals;
 
   return (
-    <VStack gap={4}>
+    <VStack gap={5}>
       <Card padding={4} elevation="low">
         <VStack gap={3}>
           <HStack justify="between" align="center" wrap="wrap" gap={2}>
             <HStack gap={2} align="center">
-              <Heading level={4}>기간별 수입·지출 자동 결산</Heading>
+              <Heading level={3} style={{ letterSpacing: '-0.018em' }}>기간별 수입·지출 자동 결산</Heading>
               {loading && <Spinner size="sm" />}
             </HStack>
             <HStack gap={2} align="center" wrap="wrap">
@@ -632,6 +637,7 @@ export function LedgerPage({
             suffix="원"
             showSign
             accent={t.net_diff >= 0 ? 'accent' : 'error'}
+            featured={t.net_diff >= 0}
             subtext={`${data?.start_date} ~ ${data?.end_date}`}
             icon={<Scale size={16} />}
           />
@@ -665,7 +671,7 @@ export function LedgerPage({
               dividers={['bottom']}
               startContent={
                 <HStack gap={2} align="center" wrap="wrap">
-                  <Heading level={4}>상세 내역</Heading>
+                  <Heading level={3} style={{ letterSpacing: '-0.018em' }}>상세 내역</Heading>
                   <SegmentedControl
                     label="상세 내역 종류"
                     value={detailTab}

@@ -652,12 +652,40 @@ function LedgerWorkspace({
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.16, ease: 'easeOut' }}
               >
-                <VStack gap={4} width="100%">
-                  <VStack gap={1}>
-                    <Heading level={1} style={SERIF_STYLE}>
-                      {meta.title}
-                    </Heading>
-                    <Text type="supporting" color="secondary">
+                <VStack gap={5} width="100%">
+                  <VStack
+                    gap={1.5}
+                    paddingBlockEnd={3}
+                    style={{ borderBottom: '1px solid var(--color-border)' }}
+                  >
+                    <HStack gap={2} align="center">
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: '10px',
+                          height: '10px',
+                          borderRadius: '3px',
+                          backgroundColor: 'var(--color-accent)',
+                          flexShrink: 0,
+                        }}
+                      />
+                      <Heading
+                        level={1}
+                        style={{
+                          fontSize: '1.875rem',
+                          fontWeight: 800,
+                          lineHeight: 1.15,
+                          letterSpacing: '-0.028em',
+                        }}
+                      >
+                        {meta.title}
+                      </Heading>
+                    </HStack>
+                    <Text
+                      type="supporting"
+                      color="secondary"
+                      style={{ fontSize: '0.875rem', lineHeight: 1.45, paddingInlineStart: '18px' }}
+                    >
                       {meta.subtitle}
                     </Text>
                   </VStack>

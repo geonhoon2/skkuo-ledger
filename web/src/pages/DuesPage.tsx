@@ -545,13 +545,13 @@ export function DuesPage({
   const paidRate = s && s.total_members > 0 ? (s.paid_count / s.total_members) * 100 : 0;
 
   return (
-    <VStack gap={4}>
+    <VStack gap={5}>
       {/* 정산 기준 카드 */}
       <Card padding={4} elevation="low">
         <VStack gap={3}>
           <HStack justify="between" align="center" wrap="wrap" gap={2}>
             <HStack gap={2} align="center" wrap="wrap">
-              <Heading level={4}>정산 기준</Heading>
+              <Heading level={3} style={{ letterSpacing: '-0.018em' }}>정산 기준</Heading>
               {isNarrow ? (
                 <Selector
                   label="정산 프리셋"
@@ -806,6 +806,7 @@ export function DuesPage({
             numericValue={s.collected_amount}
             suffix="원"
             accent="accent"
+            featured
             isWide={isNarrow}
             subtext={`할증 ${s.late_count}명 · 분할 ${s.split_count}명`}
           />
@@ -842,7 +843,7 @@ export function DuesPage({
               dividers={['bottom']}
               startContent={
                 <HStack gap={2} align="center" wrap="wrap">
-                  <Heading level={4}>단원별 납부 현황</Heading>
+                  <Heading level={3} style={{ letterSpacing: '-0.018em' }}>단원별 납부 현황</Heading>
                   <Badge label={`${filteredMembers.length}명`} variant="neutral" />
                   <SegmentedControl
                     label="납부 상태 필터"
@@ -901,7 +902,7 @@ export function DuesPage({
               <HStack justify="between" align="center" width="100%" gap={2} wrap="wrap">
                 <HStack gap={2} align="center">
                   <MessageSquareText size={17} />
-                  <Heading level={4}>미납자 1:1 개인톡 안내문</Heading>
+                  <Heading level={3} style={{ letterSpacing: '-0.018em' }}>미납자 1:1 개인톡 안내문</Heading>
                   <Badge
                     label={
                       result.unpaid_members.length > 0

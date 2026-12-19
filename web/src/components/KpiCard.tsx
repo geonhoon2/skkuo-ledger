@@ -18,6 +18,8 @@ export interface KpiCardProps {
   showSign?: boolean;
   subtext?: string;
   accent?: 'default' | 'accent' | 'success' | 'warning' | 'error';
+  /** 페이지 핵심 1개 지표에만 사용하는 SKKUO 단색 솔리드 포인트 스타일 */
+  featured?: boolean;
   icon?: ReactNode;
   /** 클릭 시 관련 섹션으로 이동(필터·스크롤) */
   onClick?: () => void;
@@ -40,6 +42,7 @@ export function KpiCard({
   showSign,
   subtext,
   accent = 'default',
+  featured = false,
   icon,
   progress,
   onClick,
@@ -56,37 +59,88 @@ export function KpiCard({
             ? 'accent'
             : undefined;
 
+  const valueNode =
+    numericValue !== undefined ? (
+      <NumberFlow
+        value={numericValue}
+        locales="ko-KR"
+        prefix={prefix}
+        suffix={suffix}
+        format={showSign ? { signDisplay: 'exceptZero' } : undefined}
+      />
+    ) : (
+      value
+    );
+
+  const featuredSurfaceStyle = featured
+    ? {
+        backgroundColor: 'var(--color-accent)',
+        color: 'var(--color-on-accent)',
+        borderColor: 'var(--color-accent)',
+        boxShadow: '0 8px 24px -8px color-mix(in srgb, var(--color-accent) 42%, transparent)',
+      }
+    : accent === 'error'
+      ? {
+          borderColor: 'color-mix(in srgb, var(--color-error, #dc2626) 35%, var(--color-border))',
+          backgroundColor: 'color-mix(in srgb, var(--color-error, #dc2626) 4%, var(--color-background-card))',
+        }
+      : accent === 'warning'
+        ? {
+            borderColor: 'color-mix(in srgb, var(--color-warning, #d97706) 38%, var(--color-border))',
+            backgroundColor: 'color-mix(in srgb, var(--color-warning, #d97706) 4%, var(--color-background-card))',
+          }
+        : undefined;
+
   const card = (
-    <Card padding={4} elevation="low">
+    <Card padding={4} elevation="low" style={featuredSurfaceStyle}>
       <VStack gap={2} justify="between" height="100%">
         <HStack justify="between" align="center" gap={2}>
           <HStack gap={1.5} align="center">
-            {dotVariant && <StatusDot variant={dotVariant} label={label} />}
-            <Text type="label" color="secondary" weight="medium">
+            {!featured && dotVariant && <StatusDot variant={dotVariant} label={label} />}
+            <Text
+              type="supporting"
+              weight="semibold"
+              style={{
+                fontSize: '0.75rem',
+                letterSpacing: '0.02em',
+                color: featured ? 'var(--color-on-accent)' : 'var(--color-text-secondary)',
+                opacity: featured ? 0.86 : 1,
+              }}
+            >
               {label}
             </Text>
           </HStack>
-          {icon}
+          {icon && (
+            <span
+              style={{
+                display: 'inline-flex',
+                color: featured ? 'var(--color-on-accent)' : 'var(--color-text-secondary)',
+                opacity: featured ? 0.85 : 0.8,
+              }}
+            >
+              {icon}
+            </span>
+          )}
         </HStack>
 
         <Text
-          type="large"
-          size="xl"
           weight="bold"
-          color={accent === 'accent' || accent === 'success' ? 'accent' : 'primary'}
           hasTabularNumbers
+          style={{
+            fontSize: featured ? '1.85rem' : '1.7rem',
+            fontWeight: 800,
+            lineHeight: 1.12,
+            letterSpacing: '-0.03em',
+            color: featured
+              ? 'var(--color-on-accent)'
+              : accent === 'accent' || accent === 'success'
+                ? 'var(--color-text-accent)'
+                : accent === 'error'
+                  ? 'var(--color-text-error, var(--color-error, #dc2626))'
+                  : 'var(--color-text-primary)',
+          }}
         >
-          {numericValue !== undefined ? (
-            <NumberFlow
-              value={numericValue}
-              locales="ko-KR"
-              prefix={prefix}
-              suffix={suffix}
-              format={showSign ? { signDisplay: 'exceptZero' } : undefined}
-            />
-          ) : (
-            value
-          )}
+          {valueNode}
         </Text>
 
         {progress && (
@@ -100,7 +154,16 @@ export function KpiCard({
         )}
 
         {subtext && (
-          <Text type="supporting" color="secondary" hasTabularNumbers>
+          <Text
+            type="supporting"
+            hasTabularNumbers
+            style={{
+              fontSize: '0.78rem',
+              lineHeight: 1.35,
+              color: featured ? 'var(--color-on-accent)' : 'var(--color-text-secondary)',
+              opacity: featured ? 0.88 : 1,
+            }}
+          >
             {subtext}
           </Text>
         )}

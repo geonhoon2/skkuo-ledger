@@ -149,11 +149,11 @@ export function SearchPage({ appState, initialQuery }: SearchPageProps) {
   );
 
   return (
-    <VStack gap={4}>
+    <VStack gap={5}>
       <Card padding={4} elevation="low">
         <VStack gap={3}>
           <HStack justify="between" align="center">
-            <Heading level={4}>거래내역 원본 검색</Heading>
+            <Heading level={3} style={{ letterSpacing: '-0.018em' }}>검색 조건</Heading>
             {loading && <Spinner size="sm" />}
           </HStack>
 

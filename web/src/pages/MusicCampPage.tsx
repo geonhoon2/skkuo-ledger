@@ -448,13 +448,13 @@ export function MusicCampPage({
   const rate = ms && ms.total_members > 0 ? (ms.paid_count / ms.total_members) * 100 : 0;
 
   return (
-    <VStack gap={4}>
+    <VStack gap={5}>
       <Card padding={4} elevation="low">
         <VStack gap={3}>
           <HStack justify="between" align="center" wrap="wrap" gap={2}>
             <HStack gap={2} align="center">
               <FileSpreadsheet size={18} />
-              <Heading level={4}>{appState.music_camp.filename}</Heading>
+              <Heading level={3} style={{ letterSpacing: '-0.018em' }}>{appState.music_camp.filename}</Heading>
               <Badge label={`${appState.music_camp.count}명`} variant="success" />
               {loading && <Spinner size="sm" />}
             </HStack>
@@ -633,6 +633,7 @@ export function MusicCampPage({
             numericValue={ms.collected_amount}
             suffix="원"
             accent="accent"
+            featured
             subtext={`총 청구액 ${fmtKRW(ms.expected_base_amount)}`}
           />
         </Grid>
@@ -662,7 +663,7 @@ export function MusicCampPage({
               dividers={['bottom']}
               startContent={
                 <HStack gap={2} align="center" wrap="wrap">
-                  <Heading level={4}>단원별 차등 정산 현황</Heading>
+                  <Heading level={3} style={{ letterSpacing: '-0.018em' }}>단원별 차등 정산 현황</Heading>
                   <Badge label={`${filteredRows.length}명`} variant="neutral" />
                   <SegmentedControl
                     label="필터"
@@ -698,7 +699,7 @@ export function MusicCampPage({
               <HStack justify="between" align="center" width="100%" gap={2} wrap="wrap">
                 <HStack gap={2} align="center">
                   <MessageSquareText size={17} />
-                  <Heading level={4}>미납자 개인별 청구 안내문</Heading>
+                  <Heading level={3} style={{ letterSpacing: '-0.018em' }}>미납자 개인별 청구 안내문</Heading>
                   <Badge
                     label={result.unpaid_members.length > 0 ? `미납 ${result.unpaid_members.length}명` : '전원 완납'}
                     variant={result.unpaid_members.length > 0 ? 'warning' : 'success'}
